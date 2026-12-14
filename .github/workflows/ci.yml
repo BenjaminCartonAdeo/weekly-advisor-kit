@@ -13,6 +13,28 @@ permissions:
   contents: read
 
 jobs:
+  ts:
+    name: TypeScript (plugin)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: .opencode/package-lock.json
+      - name: Install (lockfile public reproductible)
+        # Tous les `resolved` du lockfile pointent vers registry.npmjs.org :
+        # un runner GitHub n'a pas accès aux registres internes (404).
+        run: npm --prefix .opencode ci
+      - name: Typecheck (paquet plugin)
+        run: npm --prefix .opencode/plugins/weekly-advisor run typecheck
+      - name: Tests (paquet plugin)
+        # Périmètre = paquet plugin uniquement : les contrats scripts/tests et
+        # check-flow-docs dépendent d'artefacts locaux et sont déjà couverts
+        # par le job `test`.
+        run: npm --prefix .opencode/plugins/weekly-advisor test
+
   test:
     strategy:
       fail-fast: false
