@@ -1,0 +1,21 @@
+{
+  "name": "weekly-advisor-kit",
+  "private": true,
+  "type": "module",
+  "description": "Kit de distribution du pipeline weekly-advisor — plugin + agent + skills + commands + moteur",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:ts": "node --test scripts/tests/plugin-*.test.mjs",
+    "test:py": "cd .opencode/plugins/weekly-advisor-engine && uv run pytest -q && uv run ruff check .",
+    "test:scripts": "node --test scripts/tests/*.test.mjs && node scripts/check-flow-docs.mjs",
+    "smoke": "node scripts/smoke-dual-runtime.mjs --non-strict --quiet",
+    "test": "npm run test:ts && npm run test:py && npm run test:scripts && npm run smoke",
+    "lint": "npm run typecheck && cd .opencode/plugins/weekly-advisor-engine && uv run ruff check .",
+    "ci": "npm run typecheck && npm run lint && npm test"
+  },
+  "devDependencies": {
+    "@opencode-ai/plugin": ">=1.18.29 <2.0.0",
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
+  }
+}
