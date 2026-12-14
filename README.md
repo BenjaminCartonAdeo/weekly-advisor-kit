@@ -32,7 +32,7 @@ Le cœur est 100 % déterministe : le moteur Python lit directement la télémé
 
 ## Installation
 
-Prérequis : `uv`, Python ≥ 3.11, `opencode` V1 ≥ 1.18.29 (ou V2 `2.*`) avec un modèle authentifié (`opencode auth login`), `harness-eval` ≥ 7.9.0 pour l'étape 5. Détails et alternatives : [`INSTALL.md`](INSTALL.md).
+Prérequis : `git`, `node` (livré/testé en CI sur Node 24), `uv`, Python ≥ 3.11, `opencode` V1 ≥ 1.18.29 (ou V2 `2.*`) avec un modèle authentifié (`opencode auth login`), `harness-eval` ≥ 7.9.0 pour l'étape 5. Détails et alternatives : [`INSTALL.md`](INSTALL.md).
 
 ```sh
 git clone https://github.com/BenjaminCartonAdeo/weekly-advisor-kit.git && cd weekly-advisor-kit
@@ -40,6 +40,27 @@ uv sync --project .opencode/plugins/weekly-advisor-engine --extra dev
 ```
 
 > **Piège connu** : `--extra dev` est obligatoire. Sans lui, `pytest` et `ruff` ne sont pas installés et la validation locale échoue.
+
+### Installation via l'installeur manifeste
+
+Le kit embarque `scripts/install.mjs` (Node, zéro dépendance) : il construit un
+manifeste des seuls fichiers **suivis par git** (écosystème `.opencode/` +
+`.harness-eval/rules/`), les hashe en sha256 et les installe sous une cible
+configurable, avec un manifeste écrit dans `<target>/.weekly-advisor/manifest.json`.
+
+| Commande | Rôle |
+|---|---|
+| `node scripts/install.mjs --dry-run` | Liste les assets et leur sha256 sans rien écrire (`--json` pour un plan lisible par machine) |
+| `node scripts/install.mjs install` | Installe les assets et écrit le manifeste dans la cible |
+| `node scripts/install.mjs upgrade` | Met à jour une installation existante : ajout, mise à jour et retrait des fichiers obsolètes |
+| `node scripts/install.mjs doctor` | Vérifie les fichiers installés contre le manifeste et signale manquants, modifiés, obsolètes ou en retard sur la source |
+| `node scripts/install.mjs uninstall` | Supprime les fichiers gérés par le manifeste installé (idempotent) |
+
+La cible par défaut est `$XDG_CONFIG_HOME/opencode` (repli `~/.config/opencode`) ;
+elle se surcharge avec `--target <dir>` ou la variable `WEEKLY_INSTALL_TARGET`.
+`--dry-run`/`-n` s'applique aussi à `install`, `upgrade` et `uninstall`.
+Codes de sortie : `0` succès/sain, `1` échec d'exécution ou de santé, `2` erreur d'usage.
+Procédure détaillée, vérification et désinstallation : [`INSTALL.md`](INSTALL.md) §2.2.1.
 
 ## Compatibilité OpenCode V1/V2
 
@@ -200,7 +221,27 @@ Gate docs ↔ code (depuis la racine du repo, node requis) :
 node scripts/check-flow-docs.mjs   # G1 : comptes de tests cohérents + contrats de flux
 ```
 
-Le CI (`.github/workflows/ci.yml`) répète lint, format, 1212 tests et packaging sur Ubuntu et Windows, puis exécute les tests de contrat node (Ubuntu) et la gate G1. Commits en [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…). La spécification vit dans [`doc/spec/`](doc/spec/README.md), l'architecture dans [`doc/architecture/`](doc/architecture/README.md), l'installation pas à pas dans [`INSTALL.md`](INSTALL.md).
+## Gate CI complète
+
+La CI (`.github/workflows/ci.yml`) s'exécute sur `push`, `pull_request` et
+`workflow_dispatch`. Elle regroupe les vérifications suivantes, rejouables
+localement depuis la racine du dépôt :
+
+| Job / étape CI | Commande locale | Contenu |
+|---|---|---|
+| **ts** — TypeScript (plugin) | `npm --prefix .opencode/plugins/weekly-advisor run typecheck` puis `npm --prefix .opencode/plugins/weekly-advisor test` | Installation reproductible par `npm --prefix .opencode ci`, typecheck `tsc --noEmit`, tests `node --test test/*.test.ts` sur Node 24 |
+| **test** — Python (matrice Ubuntu + Windows) | `cd .opencode/plugins/weekly-advisor-engine && uv sync --frozen --all-extras && uv run ruff check . && uv run ruff format --check . && uv run python -m pytest -q` | Lint + format + tests (+ coverage lcov sur Linux), packaging `uv build`, contrôle du contenu de la wheel (`templates/report_template.md.j2`) |
+| **test** — Contrats TS/scripts (Ubuntu) | `npm run typecheck && npm run lint && npm run test:ts && npm run test:scripts` | Typecheck racine, tests de contrat plugin (`scripts/tests/plugin-*.test.mjs`), tous les contrats `scripts/tests/*.test.mjs`, gate docs ↔ code `node scripts/check-flow-docs.mjs` |
+| **test** — Smoke harness | `npm run smoke` (CI : `node scripts/smoke-dual-runtime.mjs --non-strict --quiet`) | Self-test non strict toujours vert (structure plugin + harness) ; étape **strict** opt-in si `OPENCODE_V1_BIN`/`OPENCODE_V2_BIN` sont provisionnés (garde shell, aucun faux vert en non-strict) |
+| **test** — Garde anti-drift | `bash scripts/check-drift.sh` | Compare le kit au dépôt cible du cron (`WEEKLY_SYNC_TARGET`) ; `SKIP` explicite en CI si la cible est absente |
+| **repowise** (non bloquant, `continue-on-error`) | — | Gates `coverage`, `security`, `risk` sur les lignes changées à partir du lcov Linux (`coverage-fail-under: 0`) |
+
+Raccourci local racine : `npm run ci` (`typecheck` → `lint` → `test`,
+où `test` = `test:ts` + `test:py` + `test:scripts` + `smoke`). Commits en
+[Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…).
+La spécification vit dans [`doc/spec/`](doc/spec/README.md), l'architecture dans
+[`doc/architecture/`](doc/architecture/README.md), l'installation pas à pas dans
+[`INSTALL.md`](INSTALL.md).
 
 ## Documentation
 

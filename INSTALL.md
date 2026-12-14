@@ -49,6 +49,69 @@ le plugin enveloppe le résout seul, aucune variable d'environnement. L'extra `d
 est **OBLIGATOIRE** (`pytest`, `ruff`) : sans lui ces outils sont désinstallés et
 les tests/lint ne peuvent pas tourner.
 
+### 2.2.1 Installeur manifeste (`scripts/install.mjs`)
+
+Alternative dédiée au déploiement du payload du kit, sans dépendance npm
+(`node scripts/install.mjs`, Node 24 en CI). L'installeur construit son manifeste
+depuis les **fichiers suivis par git** (`git ls-files`) uniquement, restreint aux
+racines de distribution `.opencode/plugins/`, `.opencode/agents/`,
+`.opencode/commands/`, `.opencode/skills/`, `.harness-eval/rules/` et au fichier
+`.opencode/plugins/weekly-advisor.ts`. Les exclusions locales (`node_modules`,
+`.venv`, caches, `dist`, `coverage`, `*.egg-info`, logs, tests et reports du
+moteur) ne peuvent donc jamais entrer dans le manifeste ni dans la cible.
+
+**Cible configurable.** Par défaut la cible est le répertoire de configuration
+OpenCode : `$XDG_CONFIG_HOME/opencode` (repli `~/.config/opencode`). Elle se
+surcharge par `--target <dir>` (ou `--target=<dir>`) ou par la variable
+d'environnement `WEEKLY_INSTALL_TARGET` (précédence : `--target` > variable > défaut).
+Les assets conservent leur chemin relatif au dépôt sous la cible ; le manifeste
+installé est écrit dans `<target>/.weekly-advisor/manifest.json`
+(`schemaVersion`, `name`, `installedAt`, `sourceCommit`, `assets[{path, sha256, size}]`).
+L'installeur ne crée pas le venv et ne modifie pas la configuration : après
+installation, lancez `uv sync --project <target>/.opencode/plugins/weekly-advisor-engine --extra dev`
+si la cible doit exécuter le moteur, puis adaptez la configuration (§2.3).
+
+| Commande | Effet | Dry-run |
+|---|---|---|
+| `node scripts/install.mjs --dry-run [--target <dir>]` | Affiche `target`, `commit`, le nombre d'assets et chaque ligne `sha256  taille  chemin` ; n'écrit rien et ne crée pas la cible | — |
+| `node scripts/install.mjs install [--target <dir>]` | Copie atomiquement chaque asset dans la cible, préserve les permissions et écrit le manifeste | `install --dry-run` (équivaut à `--dry-run`) |
+| `node scripts/install.mjs upgrade [--target <dir>]` | Nécessite un manifeste installé (sinon exit 1) ; ajoute, met à jour, retire les fichiers disparus de la source, réécrit le manifeste et élague les répertoires vides | `upgrade --dry-run` |
+| `node scripts/install.mjs doctor [--target <dir>]` | Vérifie chaque asset installé (sha256) et le compare au manifeste source : `missing`, `modified`, `not installed yet`, `obsolete files`, `outdated` ; affiche `doctor: OK` (exit 0) ou `doctor: PROBLEMS FOUND` (exit 1) ; manifeste absent → `not installed` (exit 1) | `doctor --dry-run` (même contrôle) |
+| `node scripts/install.mjs uninstall [--target <dir>]` | Supprime les fichiers listés par le manifeste installé, supprime le manifeste et élague les répertoires vides ; sans manifeste, affiche `not installed` et sort 0 (idempotent) | `uninstall --dry-run` (liste `remove <chemin>` sans écrire) |
+
+Options transverses : `--dry-run` / `-n`, `--json` (sortie machine pour
+`--dry-run` et `doctor`), `--help` / `-h`. Codes de sortie : `0` succès ou
+installation saine, `1` échec d'exécution ou de santé (`doctor`, `upgrade` sans
+manifeste, manifeste invalide/corrompu), `2` erreur d'usage (commande ou option
+inconnue, argument invalide). Les chemins du manifeste sont validés (relatifs,
+sans `..`, sans écriture hors cible) avant toute copie ou suppression.
+
+Séquence type (cible de test jetable, puis cible réelle) :
+
+```sh
+# 1. Plan sans écriture (vérifier la cible et les assets)
+node scripts/install.mjs --dry-run --target /tmp/weekly-advisor-install
+
+# 2. Installation
+node scripts/install.mjs install --target /tmp/weekly-advisor-install
+
+# 3. Vérification d'intégrité
+node scripts/install.mjs doctor --target /tmp/weekly-advisor-install
+
+# 4. Mise à jour après un nouveau clone / git pull
+node scripts/install.mjs upgrade --target /tmp/weekly-advisor-install
+node scripts/install.mjs doctor --target /tmp/weekly-advisor-install
+
+# 5. Désinstallation (prévisualisable avec --dry-run)
+node scripts/install.mjs uninstall --dry-run --target /tmp/weekly-advisor-install
+node scripts/install.mjs uninstall --target /tmp/weekly-advisor-install
+```
+
+Pour une sortie exploitable par un script : `node scripts/install.mjs doctor --json`
+renvoie `{ target, healthy, installed, ok, missing, modified, sourceDrift: { added, removed, outdated } }`
+et sort 0 si `healthy` est vrai, 1 sinon ; `--dry-run --json` renvoie
+`{ target, commit, assets: [{ path, sha256, size }] }`.
+
 ### 2.3 Configuration — adaptation OBLIGATOIRE avant tout run
 
 Fichier : `.opencode/plugins/weekly-advisor-engine/weekly-telemetry-config.json`
@@ -486,6 +549,12 @@ opencode run --agent weekly-advisor --model <votre-modèle> \
     --dir . "Exécute weekly_doctor et donne son verdict"
 ```
 
+Installation gérée par l'installeur manifeste (§2.2.1) : après `git pull`, exécutez
+`node scripts/install.mjs upgrade [--target <dir>]` (ajout/mise à jour/retrait des
+assets selon le nouveau manifeste source), puis `node scripts/install.mjs doctor
+[--target <dir>]` pour vérifier l'intégrité. Un `upgrade` échoue proprement (exit 1)
+si aucun manifeste n'est installé — faites `install` d'abord.
+
 `doctor` est à relancer après chaque mise à jour (contrat spec §4 — capacité « Diagnostic » et §5.1).
 
 ## 4. Désinstallation
@@ -495,6 +564,12 @@ crontab -e   # retirer la ligne weekly-advisor
 rm -rf <clone>   # supprime venv, moteur, artefacts locaux
 rm ~/.config/opencode/opencode.json   # si vous ne voulez pas garder la permission allow
 ```
+
+Installation gérée par l'installeur manifeste (§2.2.1) : `node scripts/install.mjs
+uninstall [--target <dir>]` supprime uniquement les fichiers listés dans le
+manifeste installé, le manifeste lui-même et les répertoires devenus vides
+(prévisualisation avec `--dry-run`). La commande est idempotente : sans manifeste,
+elle affiche `not installed` et sort en 0.
 
 Rien d'autre à nettoyer : aucun service, aucun fichier hors du repo et de `output_dir`.
 
