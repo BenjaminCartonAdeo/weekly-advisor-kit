@@ -8,8 +8,54 @@
   "engines": {
     "node": ">=24"
   },
+  "files": [
+    "types.ts",
+    "paths.ts",
+    "preflight.ts",
+    "runtime.ts",
+    "tool-registry.ts",
+    "adapters/*.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./runtime.ts",
+      "import": "./runtime.ts"
+    },
+    "./runtime": {
+      "types": "./runtime.ts",
+      "import": "./runtime.ts"
+    },
+    "./tool-registry": {
+      "types": "./tool-registry.ts",
+      "import": "./tool-registry.ts"
+    },
+    "./paths": {
+      "types": "./paths.ts",
+      "import": "./paths.ts"
+    },
+    "./preflight": {
+      "types": "./preflight.ts",
+      "import": "./preflight.ts"
+    },
+    "./types": {
+      "types": "./types.ts",
+      "import": "./types.ts"
+    },
+    "./adapters/v1": {
+      "types": "./adapters/v1.ts",
+      "import": "./adapters/v1.ts"
+    },
+    "./adapters/v2": {
+      "types": "./adapters/v2.ts",
+      "import": "./adapters/v2.ts"
+    }
+  },
+  "sideEffects": false,
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test test/*.test.ts"
+    "lint": "npm run typecheck",
+    "test": "node --test test/*.test.ts",
+    "ci": "npm run lint && npm test",
+    "pack:check": "npm pack --dry-run"
   }
 }
