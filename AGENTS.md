@@ -15,8 +15,27 @@ remédiation harness-eval et rapport final.
 
 - `.opencode/skills/` — skills du plugin weekly-advisor, une par étape du pipeline
 - `.opencode/plugins/weekly-advisor-engine/` — moteur Python (agrégation, décisions)
+- `.opencode/plugins/weekly-advisor/` — paquet plugin TypeScript (cœur neutre + adaptateurs V1/V2)
 - `.opencode/agents/` et `.opencode/commands/` — harnais de travail
 - `.harness-eval/rules/` — règles custom du scanner harness-eval (ne pas modifier)
+- `scripts/install.mjs` — installeur manifesté (sha256, cible configurable)
+- `scripts/sync-to-target.sh` / `scripts/check-drift.sh` — synchronisation kit → cible cron et garde anti-drift
+- `scripts/tests/` — tests de contrat node (`node --test scripts/tests/*.test.mjs`)
+
+## Gate CI et installeur
+
+- **CI** (`.github/workflows/ci.yml`, 3 jobs) : `ts` (npm ci, typecheck + tests du
+  paquet plugin TS), `test` (matrice Ubuntu/Windows : ruff check/format, 1212 tests
+  pytest + coverage lcov, `uv build` + contenu du wheel, entrée duale Node 24,
+  tests de contrat node, gate G1 `check-flow-docs.mjs`, smoke `--non-strict`
+  toujours exécuté + smoke strict V1/V2 opt-in, anti-drift `SKIP` si cible absente),
+  `repowise` (couverture/sécurité/risque non bloquantes au démarrage, après
+  vérification bloquante que le rapport lcov est résolu).
+- **Installeur manifesté** : `node scripts/install.mjs <dry-run|install|upgrade|doctor|uninstall>`
+  — manifeste `.weekly-advisor-manifest.json` (sha256) construit depuis `git ls-files`
+  (seuls les fichiers suivis sont installés), cible via `--target` /
+  `$WEEKLY_INSTALL_TARGET` / `$WEEKLY_SYNC_TARGET` (défaut `../Adeo`), codes de
+  sortie `0` succès, `1` erreur/problème, `2` usage invalide. Détails : `INSTALL.md` §2.11.
 
 ## Usage
 

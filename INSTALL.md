@@ -475,6 +475,82 @@ scripts/check-drift.sh                 # verdict : 0 aligné, 1 dérive, 2 usage
   `WEEKLY_SYNC_TARGET` pointant dessus.
 - **`rsync` requis uniquement pour `--apply`** : le plan s'affiche sans lui.
 
+### 2.11 Installeur manifesté (`scripts/install.mjs`)
+
+Déploiement reproductible et vérifiable du kit vers une cible, sans `rsync` ni
+liste de fichiers codée en dur. Le script est en Node (stdlib uniquement) et
+s'exécute depuis la racine du kit.
+
+```sh
+node scripts/install.mjs dry-run   --target ../Adeo
+node scripts/install.mjs install   --target ../Adeo --dry-run
+node scripts/install.mjs install   --target ../Adeo
+node scripts/install.mjs doctor    --target ../Adeo --json
+node scripts/install.mjs upgrade   --target ../Adeo --dry-run
+node scripts/install.mjs upgrade   --target ../Adeo
+node scripts/install.mjs uninstall --target ../Adeo --dry-run
+```
+
+**Manifeste sha256.** Le manifeste `.weekly-advisor-manifest.json` est écrit à la
+racine de la cible : `{ "version": 1, "algorithm": "sha256", "files": [{
+"path", "sha256", "size" }] }`, chemins relatifs POSIX triés. Il est construit à
+partir de `git ls-files` : **seuls les fichiers suivis par git** sont installés et
+hachés — aucun artefact local (`node_modules`, `__pycache__`, `.coverage`,
+`*.egg-info`, tests temporaires) ne peut entrer dans le manifeste, même sur un
+arbre de travail sale. Chaque copie est re-hachée après écriture et échoue si le
+sha256 diffère de l'attendu. Un fichier suivi absent du disque ou non régulier
+(symlink, sous-module) fait échouer la construction du manifeste.
+
+| Sous-commande | Effet | Options |
+|---|---|---|
+| `dry-run` | Liste les assets et leurs sha256, n'écrit rien | `--json`, `--target` |
+| `install` | Copie les assets et écrit le manifeste dans la cible | `--force`, `--dry-run`, `--target` |
+| `upgrade` | Applique ajouts/mises à jour/suppressions depuis le kit et élague les fichiers retirés (dossiers vides compris) | `--dry-run`, `--target` |
+| `doctor` | Vérifie le manifeste et les hashes de la cible ; signale fichiers manquants, hashes divergents, entrées non suivies par git et mises à jour disponibles | `--json`, `--target` |
+| `uninstall` | Supprime les fichiers listés dans le manifeste et le manifeste lui-même (jamais les fichiers étrangers à la cible) | `--dry-run`, `--target` |
+
+- **Cible configurable** : `--target <dir>` (ou `--target=<dir>`) prioritaire,
+  puis `$WEEKLY_INSTALL_TARGET`, puis `$WEEKLY_SYNC_TARGET`, puis par défaut
+  `<parent du kit>/Adeo`. La cible est résolue en absolu ; elle ne peut pas être
+  le kit lui-même, un dossier à l'intérieur du kit ou un dossier qui le contient.
+  Tous les chemins du manifeste sont validés et confinés dans la cible.
+- **Garde-fous** : `install` refuse une cible déjà porteuse d'un manifeste
+  (« utiliser `upgrade` ») et tout fichier cible existant différent (conflits
+  listés `CONFLIT <chemin>`, aucune écriture partielle) sauf `--force` ; une cible
+  existante non répertoire est refusée. `upgrade` exige un manifeste existant.
+- **Options transverses** : `--dry-run` simule `install`/`upgrade`/`uninstall`
+  (et se comporte comme la sous-commande `dry-run` seul) ; `--json` n'est accepté
+  que par `dry-run` et `doctor` ; `--force` n'a de sens qu'avec `install` ;
+  `-h`/`--help` affiche l'aide.
+- **Codes de sortie** : `0` succès, `1` erreur ou problème détecté (conflit,
+  hash divergent, manifeste absent/invalide), `2` usage invalide (sous-commande
+  inconnue, option ou valeur manquante).
+- **`doctor`** compare le manifeste installé au manifeste courant du kit : il
+  écrit `OK installation saine dans <cible>` (exit `0`) ou `PROBLEM ...` /
+  `FAIL ...` (exit `1`), et signale en `INFO` une mise à jour disponible. En
+  `--json` : `{ command, target, ok, problems, infos }`.
+
+### 2.12 Gate CI (`.github/workflows/ci.yml`)
+
+La CI GitHub Actions s'organise en trois jobs :
+
+| Job | Déclencheur / OS | Étapes |
+|---|---|---|
+| `ts` | push, PR, dispatch — Ubuntu, Node 24 | `npm --prefix .opencode ci` (lockfile public, registre npmjs), typecheck du paquet plugin TS, tests du paquet plugin |
+| `test` | push, PR, dispatch — matrice Ubuntu + Windows | `uv sync --frozen --all-extras`, `ruff check`, `ruff format --check`, 1212 tests pytest (couverture lcov + upload sur Linux), `uv build` + vérification du contenu du wheel, validation de l'entrée duale Node 24 (`--experimental-strip-types`), tests de contrat node (Ubuntu), gate G1 `check-flow-docs.mjs`, smoke `--non-strict` toujours exécuté, smoke strict V1/V2 opt-in si les binaires sont provisionnés, garde anti-drift (`SKIP` explicite si la cible est absente) |
+| `repowise` | après `test` — Ubuntu | vérifie que le rapport lcov téléchargé est résolu (bloquant), puis gates repowise couverture/sécurité/risque en `continue-on-error: true` (non bloquantes au démarrage) |
+
+- Le smoke `--non-strict` de `test` ne prouve rien sur de vrais binaires V1/V2 ;
+  le smoke strict reste **opt-in** (variables `OPENCODE_V1_BIN`/`OPENCODE_V2_BIN`
+  provisionnées), avec la garde dans le shell `bash` (§2.9). **Le CI ne prouve
+  donc pas la compatibilité V1/V2.**
+- La garde anti-drift `scripts/check-drift.sh` renvoie `SKIP` exit `0` quand la
+  cible du cron n'existe pas sur le runner ; pour un contrôle réel, pointer
+  `WEEKLY_SYNC_TARGET` vers une cible checkoutée.
+- Les contrats de gate (lint, format, tests de contrat node, G1, packaging,
+  résolution du rapport de couverture) sont bloquants ; un écart de décompte de
+  tests documenté est seulement un warning (§2.5).
+
 ## 3. Mise à jour
 
 ```sh
@@ -488,6 +564,10 @@ opencode run --agent weekly-advisor --model <votre-modèle> \
 
 `doctor` est à relancer après chaque mise à jour (contrat spec §4 — capacité « Diagnostic » et §5.1).
 
+Installation gérée par l'installeur manifesté (§2.11) : `node scripts/install.mjs upgrade --target <cible>`
+puis `node scripts/install.mjs doctor --target <cible>` ; en cas de hash divergent côté
+cible, `doctor` indique le fichier exact et `upgrade` le réaligne depuis le kit.
+
 ## 4. Désinstallation
 
 ```sh
@@ -495,6 +575,9 @@ crontab -e   # retirer la ligne weekly-advisor
 rm -rf <clone>   # supprime venv, moteur, artefacts locaux
 rm ~/.config/opencode/opencode.json   # si vous ne voulez pas garder la permission allow
 ```
+
+Pour une cible installée par le manifeste : `node scripts/install.mjs uninstall --target <cible>`
+(retire uniquement les fichiers du manifeste et le manifeste lui-même).
 
 Rien d'autre à nettoyer : aucun service, aucun fichier hors du repo et de `output_dir`.
 

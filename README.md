@@ -41,6 +41,37 @@ uv sync --project .opencode/plugins/weekly-advisor-engine --extra dev
 
 > **Piège connu** : `--extra dev` est obligatoire. Sans lui, `pytest` et `ruff` ne sont pas installés et la validation locale échoue.
 
+### Installeur manifesté (`scripts/install.mjs`)
+
+Pour déployer le kit vers une cible (ex. le dépôt du cron), `scripts/install.mjs`
+(Node, sans dépendance) construit son manifeste à partir de `git ls-files` : seuls
+les fichiers suivis par git sont installés et hachés en sha256 — aucun artefact
+local (`node_modules`, `__pycache__`, `.coverage`, `*.egg-info`) n'entre dans le
+manifeste. Le manifeste `.weekly-advisor-manifest.json` (version 1, algorithme
+`sha256`, entrées `path`/`sha256`/`size` triées) est écrit à la racine de la cible.
+
+```sh
+node scripts/install.mjs dry-run   [--target <dir>] [--json]
+node scripts/install.mjs install   [--target <dir>] [--force] [--dry-run]
+node scripts/install.mjs upgrade   [--target <dir>] [--dry-run]
+node scripts/install.mjs doctor    [--target <dir>] [--json]
+node scripts/install.mjs uninstall [--target <dir>] [--dry-run]
+```
+
+- **Cible configurable** : `--target <dir>` (ou `--target=<dir>`), sinon
+  `$WEEKLY_INSTALL_TARGET`, puis `$WEEKLY_SYNC_TARGET`, puis `<parent du kit>/Adeo`.
+  La cible ne peut être le kit lui-même, un dossier à l'intérieur ni le contenir.
+- **Sous-commandes** : `dry-run` liste les assets et leurs sha256 sans rien écrire ;
+  `install` copie et écrit le manifeste (refuse une installation déjà présente →
+  utiliser `upgrade`, et tout fichier cible différent sans `--force`) ; `upgrade`
+  applique ajouts/mises à jour/suppressions et élague les fichiers retirés ;
+  `doctor` vérifie le manifeste et les hashes de la cible (exit `1` si fichier
+  manquant, hash divergent ou entrée hors kit) ; `uninstall` retire les fichiers
+  du manifeste et le manifeste, sans toucher aux fichiers étrangers.
+- **Codes de sortie** : `0` succès, `1` erreur/problème, `2` usage invalide.
+  `--dry-run` simule l'opération demandée ; `--json` est réservé à `dry-run` et
+  `doctor` ; `--help` affiche l'aide. Détails et exemples : [`INSTALL.md`](INSTALL.md) §2.11.
+
 ## Compatibilité OpenCode V1/V2
 
 Le kit tourne sur les deux lignes d'opencode :
@@ -200,7 +231,15 @@ Gate docs ↔ code (depuis la racine du repo, node requis) :
 node scripts/check-flow-docs.mjs   # G1 : comptes de tests cohérents + contrats de flux
 ```
 
-Le CI (`.github/workflows/ci.yml`) répète lint, format, 1212 tests et packaging sur Ubuntu et Windows, puis exécute les tests de contrat node (Ubuntu) et la gate G1. Commits en [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…). La spécification vit dans [`doc/spec/`](doc/spec/README.md), l'architecture dans [`doc/architecture/`](doc/architecture/README.md), l'installation pas à pas dans [`INSTALL.md`](INSTALL.md).
+La CI (`.github/workflows/ci.yml`) s'organise en trois jobs :
+
+| Job | Contenu |
+|---|---|
+| `ts` | `npm ci` sur le lockfile public, typecheck et tests du paquet plugin TypeScript |
+| `test` (Ubuntu + Windows) | `uv sync --frozen --all-extras`, ruff check/format, 1212 tests pytest (coverage lcov sur Linux), packaging `uv build` + contenu du wheel, validation de l'entrée duale Node 24, tests de contrat node (Ubuntu), gate G1 `check-flow-docs.mjs`, smoke `--non-strict` toujours exécuté et smoke strict V1/V2 opt-in si les binaires sont provisionnés, garde anti-drift (SKIP explicite si la cible est absente) |
+| `repowise` | gates couverture/sécurité/risque (`continue-on-error: true`, non bloquantes au démarrage) précédées d'une vérification bloquante que le rapport lcov est résolu |
+
+Commits en [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…). La spécification vit dans [`doc/spec/`](doc/spec/README.md), l'architecture dans [`doc/architecture/`](doc/architecture/README.md), l'installation pas à pas dans [`INSTALL.md`](INSTALL.md).
 
 ## Documentation
 
