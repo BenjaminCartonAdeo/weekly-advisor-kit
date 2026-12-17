@@ -18,9 +18,9 @@ import test from "node:test"
 import { register } from "node:module"
 
 import { makeCapturingKit, makeKit } from "./helpers/fake-kit.mjs"
-import { engineDirectory, expandHome, resolveEngine, resolveKitRoot } from "../../.opencode/plugins/weekly-advisor/paths.ts"
-import { preflight } from "../../.opencode/plugins/weekly-advisor/preflight.ts"
-import { WeeklyRuntime, readOrCreateAnchorFile } from "../../.opencode/plugins/weekly-advisor/runtime.ts"
+import { engineDirectory, expandHome, resolveEngine, resolveKitRoot } from "../../packages/opencode-weekly-advisor/src/paths.ts"
+import { preflight } from "../../packages/opencode-weekly-advisor/src/preflight.ts"
+import { WeeklyRuntime, readOrCreateAnchorFile } from "../../packages/opencode-weekly-advisor/src/runtime.ts"
 
 register(new URL("../plugin-smoke-hook.mjs", import.meta.url))
 
@@ -37,7 +37,7 @@ function makeSleepingKit(seconds) {
 function runtimeFor(kit, extra = {}) {
   return new WeeklyRuntime({
     location: { v1Worktree: kit.root },
-    env: { WEEKLY_PYTHON: kit.python, ...extra },
+    env: { WEEKLY_KIT_ROOT: kit.root, WEEKLY_PYTHON: kit.python, XDG_CONFIG_HOME: CONFIG_HOME, ...extra },
   })
 }
 
@@ -60,6 +60,9 @@ function useIsolatedTmpdir() {
 function residualStagingDirs(dir, label) {
   return fs.readdirSync(dir).filter((entry) => entry.startsWith(`weekly-${label}-`))
 }
+
+/** Config utilisateur isolée : aucun test ne lit le `~/.config` réel. */
+const CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "wa-confighome-"))
 
 function useEnv(keys, values) {
   const previous = new Map(keys.map((key) => [key, process.env[key]]))
@@ -84,7 +87,8 @@ test("root precedence documents the seven ordered sources", () => {
     [...WeeklyRuntime.rootPrecedence],
     [
       "WEEKLY_KIT_ROOT",
-      "entrypoint",
+      "WEEKLY_ENGINE_DIR",
+      "package-root",
       "v1-worktree",
       "v1-directory",
       "v2-directory",
@@ -105,67 +109,52 @@ test("WEEKLY_KIT_ROOT wins over every other source, entrypoint included", () => 
       v2ProjectDirectory: "/nonexistent/v2-project",
       cwd: "/nonexistent/cwd",
     },
-    env: { WEEKLY_KIT_ROOT: `  ${kit.root}  ` },
+    env: { WEEKLY_KIT_ROOT: `  ${kit.root}  `, XDG_CONFIG_HOME: CONFIG_HOME },
   })
   assert.equal(runtime.root, kit.root)
   assert.equal(runtime.worktree, kit.root, "worktree reste un alias de root")
 })
 
-test("entrypoint directory carrying an engine wins over the V1 worktree", () => {
+test("package root carrying an engine wins over the V1 worktree", () => {
   const kit = makeKit()
-  const runtime = new WeeklyRuntime({
-    location: { entrypointDirectory: kit.root, v1Worktree: "/nonexistent/v1-worktree" },
-    env: {},
-  })
-  assert.equal(runtime.root, kit.root)
+  const packageRoot = makeKit().root
+  assert.equal(
+    resolveKitRoot([{ label: "v1-worktree", value: kit.root }], {}, packageRoot),
+    packageRoot,
+  )
 })
 
-test("entrypoint directory without an engine is skipped in favour of the V1 worktree", () => {
+test("package root without an engine is skipped in favour of the V1 worktree", () => {
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), "wa-no-engine-"))
   const kit = makeKit()
-  const runtime = new WeeklyRuntime({
-    location: { entrypointDirectory: empty, v1Worktree: kit.root },
-    env: {},
-  })
-  assert.equal(runtime.root, kit.root, "un point d'entrée sans moteur ne masque pas un contexte valide")
+  assert.equal(resolveKitRoot([{ label: "v1-worktree", value: kit.root }], {}, empty), kit.root)
 })
 
-test("V1 worktree wins over V1 directory", () => {
+test("candidate chain: v1-worktree > v1-directory > v2-directory > v2-project > cwd", () => {
   const kit = makeKit()
-  const runtime = new WeeklyRuntime({
-    location: { v1Worktree: kit.root, v1Directory: "/nonexistent/v1-directory" },
-    env: {},
-  })
-  assert.equal(runtime.root, kit.root)
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "wa-no-engine-"))
+  const chain = [
+    { label: "v1-worktree", value: kit.root },
+    { label: "v1-directory", value: "/nonexistent/v1-directory" },
+    { label: "v2-directory", value: "/nonexistent/v2-directory" },
+    { label: "v2-project-directory", value: "/nonexistent/v2-project" },
+    { label: "cwd", value: "/nonexistent/cwd" },
+  ]
+  for (let index = 0; index < chain.length; index += 1) {
+    assert.equal(resolveKitRoot(chain.slice(index), {}, empty), chain[index].value)
+  }
+  assert.equal(resolveKitRoot([], {}, empty), process.cwd())
 })
 
-test("V1 directory wins over V2 location directory", () => {
+test("WEEKLY_ENGINE_DIR wins over the package root and the context", () => {
   const kit = makeKit()
-  const runtime = new WeeklyRuntime({
-    location: { v1Directory: kit.root, v2Directory: "/nonexistent/v2-directory" },
-    env: {},
-  })
-  assert.equal(runtime.root, kit.root)
-})
-
-test("V2 location directory wins over the V2 project directory", () => {
-  const kit = makeKit()
-  const runtime = new WeeklyRuntime({
-    location: { v2Directory: kit.root, v2ProjectDirectory: "/nonexistent/v2-project" },
-    env: {},
-  })
-  assert.equal(runtime.root, kit.root)
-})
-
-test("V2 project directory wins over cwd, and cwd closes the chain", () => {
-  const kit = makeKit()
-  const explicit = new WeeklyRuntime({
-    location: { v2ProjectDirectory: kit.root, cwd: "/nonexistent/cwd" },
-    env: {},
-  })
-  const fallback = new WeeklyRuntime({ location: {}, env: {} })
-  assert.equal(explicit.root, kit.root)
-  assert.equal(fallback.root, process.cwd())
+  const packageRoot = makeKit().root
+  assert.equal(
+    resolveKitRoot([{ label: "v1-worktree", value: "/nonexistent/v1-worktree" }], {
+      WEEKLY_ENGINE_DIR: path.join(kit.root, "engine"),
+    }, packageRoot),
+    kit.root,
+  )
 })
 
 test("resolveKitRoot keeps the fail-closed status of a misconfigured WEEKLY_KIT_ROOT", () => {
@@ -183,8 +172,8 @@ test("resolveKitRoot keeps the fail-closed status of a misconfigured WEEKLY_KIT_
 test("two runtimes over two kits keep distinct roots", () => {
   const rootA = makeKit().root
   const rootB = makeKit().root
-  const first = new WeeklyRuntime({ location: { v1Worktree: rootA } })
-  const second = new WeeklyRuntime({ location: { v1Worktree: rootB } })
+  const first = new WeeklyRuntime({ location: { v1Worktree: rootA }, env: { WEEKLY_KIT_ROOT: rootA } })
+  const second = new WeeklyRuntime({ location: { v1Worktree: rootB }, env: { WEEKLY_KIT_ROOT: rootB } })
 
   assert.notEqual(first.root, second.root)
   assert.notEqual(first.engine.python, second.engine.python)
@@ -209,10 +198,9 @@ test("concurrent runCli calls stay bound to their own kit", async () => {
   const captureB = fs.readFileSync(kitB.capture, "utf8")
   // Le script de capture du helper factice consomme le drapeau `--config` sans
   // sa valeur : le chemin de config est donc journalisé comme argument libre.
-  const configOf = (capture, kit) =>
-    capture.split("\n").includes(`ARG=${path.join(kit.engine, "weekly-telemetry-config.json")}`)
-  assert.equal(configOf(captureA, kitA), true, "kit A appelle son propre moteur")
-  assert.equal(configOf(captureB, kitB), true, "kit B appelle son propre moteur")
+  const engineOf = (capture) => capture.split("\n").find((line) => line.startsWith("PWD="))
+  assert.equal(engineOf(captureA), `PWD=${kitA.engine}`, "kit A appelle son propre moteur")
+  assert.equal(engineOf(captureB), `PWD=${kitB.engine}`, "kit B appelle son propre moteur")
   assert.doesNotMatch(captureA, new RegExp(escapeRegExp(kitB.root)))
   assert.doesNotMatch(captureB, new RegExp(escapeRegExp(kitA.root)))
   assert.match(captureA, /^ARG=run$/m)
@@ -226,7 +214,7 @@ test("concurrent runCli calls stay bound to their own kit", async () => {
 
 test("preflight accepts a complete kit", () => {
   const kit = makeKit()
-  const result = preflight(kit.root, { WEEKLY_PYTHON: kit.python })
+  const result = preflight(kit.root, { WEEKLY_PYTHON: kit.python, XDG_CONFIG_HOME: CONFIG_HOME })
 
   assert.equal(result.rc, 0)
   assert.equal(result.worktree, kit.root)
@@ -252,14 +240,13 @@ test("preflight reports a missing interpreter", () => {
 test("preflight reports a missing or unparsable config", () => {
   const missing = makeKit()
   fs.rmSync(path.join(missing.engine, "weekly-telemetry-config.json"))
-  const absent = preflight(missing.root, { WEEKLY_PYTHON: missing.python })
-  assert.equal(absent.rc, 3)
-  assert.equal(absent.config_ok, false)
-  assert.match(absent.message, /config_ok=false/)
+  const absent = preflight(missing.root, { WEEKLY_PYTHON: missing.python, XDG_CONFIG_HOME: CONFIG_HOME })
+  assert.equal(absent.rc, 0, "config absente = valeurs par défaut")
+  assert.equal(absent.config_ok, true)
 
   const broken = makeKit()
   fs.writeFileSync(path.join(broken.engine, "weekly-telemetry-config.json"), "{ not json")
-  const invalid = preflight(broken.root, { WEEKLY_PYTHON: broken.python })
+  const invalid = preflight(broken.root, { WEEKLY_PYTHON: broken.python, XDG_CONFIG_HOME: CONFIG_HOME })
   assert.equal(invalid.rc, 3)
   assert.equal(invalid.config_ok, false)
 })
@@ -274,18 +261,19 @@ test("preflight reports a missing engine and an empty module set", () => {
   assert.equal(result.config_ok, false)
   assert.equal(result.py_count, 0)
   assert.match(result.message, /engine_ok=false/)
-  assert.match(result.message, /lancer opencode avec --dir <racine-du-kit>/)
+  assert.match(result.message, /installer le plugin \(opencode plugin add opencode-weekly-advisor\)/)
+  assert.match(result.message, /WEEKLY_ENGINE_DIR=<moteur weekly-advisor>/)
 })
 
 test("preflightOrThrow keeps the frozen weekly_preflight rc=3 message", () => {
   const broken = fs.mkdtempSync(path.join(os.tmpdir(), "wa-broken-"))
-  const runtime = new WeeklyRuntime({ location: { v1Worktree: broken }, env: {} })
+  const runtime = new WeeklyRuntime({ location: { v1Worktree: broken }, env: { WEEKLY_KIT_ROOT: broken } })
 
   assert.throws(
     () => runtime.preflightOrThrow(),
     (error) => {
       assert.match(error.message, /^weekly_preflight rc=3 — kit weekly-advisor introuvable depuis worktree=/)
-      assert.match(error.message, /ou poser WEEKLY_KIT_ROOT=<racine-du-kit>$/)
+      assert.match(error.message, /ou définir WEEKLY_ENGINE_DIR=<moteur weekly-advisor>$/)
       return true
     },
   )
@@ -296,7 +284,7 @@ test("runtime preflight verdicts are consistent across scenarios", async () => {
   const scenarios = [
     { label: "kit complet", mutate: () => {}, expectPass: true },
     { label: "interpréteur absent", mutate: (kit) => fs.rmSync(kit.python), expectPass: false },
-    { label: "config absente", mutate: (kit) => fs.rmSync(path.join(kit.engine, "weekly-telemetry-config.json")), expectPass: false },
+    { label: "config absente", mutate: (kit) => fs.rmSync(path.join(kit.engine, "weekly-telemetry-config.json")), expectPass: true },
     { label: "moteur absent", mutate: (kit) => fs.rmSync(kit.engine, { recursive: true }), expectPass: false },
   ]
 
@@ -308,7 +296,7 @@ test("runtime preflight verdicts are consistent across scenarios", async () => {
       WEEKLY_PYTHON: undefined,
     })
     try {
-      const runtime = new WeeklyRuntime({ location: { v1Worktree: kit.root }, env: process.env })
+      const runtime = new WeeklyRuntime({ location: { v1Worktree: kit.root }, env: { ...process.env, XDG_CONFIG_HOME: CONFIG_HOME } })
       const verdict = runtime.preflight()
       // Verify the verdict has the expected structure
       assert.equal(typeof verdict.rc, "number", `verdict.rc absent — ${scenario.label}`)
@@ -442,16 +430,16 @@ test("expandHome matches the Python expanduser semantics", () => {
   assert.equal(expandHome("relative/reports"), "relative/reports")
 })
 
-test("resolveEngine expands a relative output_dir against the engine", () => {
+test("resolveEngine expands a relative output_dir against the project", () => {
   const kit = makeKit()
-  const relative = resolveEngine(kit.root, { WEEKLY_PYTHON: kit.python })
-  assert.equal(relative.outputDir, path.join(kit.engine, "reports"))
+  const relative = resolveEngine(kit.root, { WEEKLY_PYTHON: kit.python, XDG_CONFIG_HOME: CONFIG_HOME })
+  assert.equal(relative.outputDir, path.join(kit.root, ".weekly-advisor", "reports"))
 
   fs.writeFileSync(
     path.join(kit.engine, "weekly-telemetry-config.json"),
     JSON.stringify({ output_dir: "~/wa-out" }),
   )
-  const expanded = resolveEngine(kit.root, { WEEKLY_PYTHON: kit.python })
+  const expanded = resolveEngine(kit.root, { WEEKLY_PYTHON: kit.python, XDG_CONFIG_HOME: CONFIG_HOME })
   assert.equal(expanded.outputDir, path.join(os.homedir(), "wa-out"))
 
   fs.writeFileSync(
@@ -459,7 +447,7 @@ test("resolveEngine expands a relative output_dir against the engine", () => {
     JSON.stringify({ output_dir: "/tmp/wa-absolute" }),
   )
   assert.equal(
-    resolveEngine(kit.root, { WEEKLY_PYTHON: kit.python }).outputDir,
+    resolveEngine(kit.root, { WEEKLY_PYTHON: kit.python, XDG_CONFIG_HOME: CONFIG_HOME }).outputDir,
     "/tmp/wa-absolute",
   )
 })
@@ -468,13 +456,13 @@ test("resolveEngine reports a missing engine before a missing interpreter", () =
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), "wa-bare-"))
   assert.throws(
     () => resolveEngine(bare, { WEEKLY_PYTHON: "" }),
-    /moteur introuvable: .* \(structure du kit corrompue\)/,
+    /moteur introuvable: .* \(installer le paquet ou définir WEEKLY_ENGINE_DIR\)/,
   )
   const kit = makeKit()
   fs.rmSync(kit.python)
   assert.throws(
     () => resolveEngine(kit.root, { WEEKLY_PYTHON: "" }),
-    /interpréteur Python introuvable \(candidats testés: /,
+    /interpréteur Python introuvable et bootstrap/,
   )
 })
 

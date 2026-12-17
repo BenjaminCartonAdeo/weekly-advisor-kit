@@ -14,10 +14,11 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": [".opencode/plugins/**/*.ts"],
+  "include": [".opencode/plugins/weekly-advisor.ts", "packages/opencode-weekly-advisor/src/**/*.ts"],
   "exclude": [
     "node_modules",
     ".opencode/node_modules",
-    ".opencode/plugins/weekly-advisor-engine"
+    ".opencode/plugins/weekly-advisor-engine",
+    ".opencode/plugins/weekly-advisor"
   ]
 }

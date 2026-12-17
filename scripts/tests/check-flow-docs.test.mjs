@@ -6,7 +6,7 @@ import path from "node:path"
 import { canonicalPytestCommand, checkTestCounts, collectPytest, documentedTestCounts, tsCommands, registryCLICommands } from "../check-flow-docs.mjs"
 
 const ROOT = path.resolve(import.meta.dirname, "../..")
-const REGISTRY_PATH = path.join(ROOT, ".opencode", "plugins", "weekly-advisor", "tool-registry.ts")
+const REGISTRY_PATH = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "tool-registry.ts")
 
 test("collection probe invokes uv python module pytest with quiet collection", () => {
   let invocation

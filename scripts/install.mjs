@@ -135,15 +135,16 @@ function gitTrackedFiles() {
     const detail = error?.stderr ? String(error.stderr).trim() : String(error?.message ?? error);
     fail(`git ls-files a échoué dans ${KIT_ROOT} : ${detail}`);
   }
-  const files = raw.split("\0").filter((entry) => entry.length > 0);
+  // Une suppression non stagée reste listée par `git ls-files` : le fichier
+  // n'existe plus sur disque et ne doit pas être installé (arbre en cours de
+  // migration). Le manifeste ne contient que ce qui est réellement présent.
+  const files = raw
+    .split("\0")
+    .filter((entry) => entry.length > 0 && existsSync(toFsPath(KIT_ROOT, entry)));
   files.sort(lessThan);
   for (const rel of files) {
     assertSafeRelative(rel, "git ls-files");
-    const abs = toFsPath(KIT_ROOT, rel);
-    if (!existsSync(abs)) {
-      fail(`Fichier suivi absent du disque (arbre incomplet) : ${rel}`);
-    }
-    const stat = lstatSync(abs);
+    const stat = lstatSync(toFsPath(KIT_ROOT, rel));
     if (!stat.isFile()) {
       fail(`Fichier suivi non régulier (symlink/sous-module non supporté) : ${rel}`);
     }

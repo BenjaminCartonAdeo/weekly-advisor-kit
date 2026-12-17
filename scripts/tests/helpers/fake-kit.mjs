@@ -15,6 +15,7 @@ import path from "node:path"
 const CAPTURING_PYTHON = `#!/bin/sh
 set -eu
 : > "$CAPTURE"
+printf "PWD=%s\\n" "$PWD" >> "$CAPTURE"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --coherence|--catalog|--usage)
@@ -48,7 +49,7 @@ printf "ok\\n"
 `
 
 /**
- * Crée un kit factice : `<root>/.opencode/plugins/weekly-advisor-engine`
+ * Crée un kit factice : `<root>/engine`
  * avec `weekly_telemetry_aggregator/main.py`, une config et un venv.
  * @param {{ python?: string }} [options] interpréteur à enregistrer dans
  *   `.venv/bin/python` (défaut : fichier vide, suffisant pour le pré-flight).
@@ -56,7 +57,7 @@ printf "ok\\n"
  */
 export function makeKit(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wa-fakekit-"))
-  const engine = path.join(root, ".opencode", "plugins", "weekly-advisor-engine")
+  const engine = path.join(root, "engine")
   fs.mkdirSync(path.join(engine, ".venv", "bin"), { recursive: true })
   fs.mkdirSync(path.join(engine, "weekly_telemetry_aggregator"), { recursive: true })
   fs.writeFileSync(path.join(engine, "weekly_telemetry_aggregator", "main.py"), "")

@@ -22,9 +22,9 @@ const DRIFT = path.join(ROOT, "scripts", "check-drift.sh")
 const ENGINE_REL = ".opencode/plugins/weekly-advisor-engine"
 // Les 3 unités qui manquaient du périmètre : sans elles, un cron peut exécuter
 // un plugin TS, des agents et une commande obsolètes tout en répondant « aligné ».
-const PLUGIN_REL = ".opencode/plugins/weekly-advisor" // plugin TS — unité DIRECTORY
-const AGENTS_REL = ".opencode/agents/weekly-advisor" // agents — unité DIRECTORY
-const COMMAND_REL = ".opencode/commands/weekly-review.md" // commande — unité FICHIER
+const PLUGIN_REL = "packages/opencode-weekly-advisor/src" // plugin TS — unité DIRECTORY
+const AGENTS_REL = "packages/opencode-weekly-advisor/src/assets/agents" // agents — unité DIRECTORY
+const COMMAND_REL = "packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md" // commande — unité FICHIER
 // Point d'entrée que OpenCode charge pour enregistrer les outils du plugin. Une
 // 4e unité oubliée, et du même défaut que les 3 ci-dessus : un point d'entrée
 // périmé côté cible ne casse pas les 5 autres unités, il casse le plugin
@@ -94,7 +94,7 @@ function esc(rel) {
 
 /**
  * En-tête d'unité `── <rel>` attendu dans la sortie. `\s` (et non `\b`) après le
- * chemin : un `\b` matcherait aussi `.opencode/plugins/weekly-advisor` dans
+ * chemin : un `\b` matcherait aussi `packages/opencode-weekly-advisor/src` dans
  * l'en-tête du moteur `…weekly-advisor-engine`, et le test passerait à vide.
  */
 function unitHeader(rel) {
@@ -154,9 +154,9 @@ const keep = (src) => {
 /** Répertoires weekly* du kit réel — lus dans l'arborescence, jamais codés en dur. */
 function weeklySkillUnits() {
   return fs
-    .readdirSync(path.join(ROOT, ".opencode", "skills"), { withFileTypes: true })
+    .readdirSync(path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "assets", "skills"), { withFileTypes: true })
     .filter((e) => e.isDirectory() && e.name.startsWith("weekly"))
-    .map((e) => `.opencode/skills/${e.name}`)
+    .map((e) => `packages/opencode-weekly-advisor/src/assets/skills/${e.name}`)
 }
 
 /**
@@ -597,13 +597,13 @@ test("INSTALL.md §2.10 documente les 7 unités réellement vérifiées", () => 
   ]) {
     assert.ok(section.includes(rel), `§2.10 ne documente pas ${rel} :\n${section}`)
   }
-  assert.ok(section.includes(".opencode/skills/weekly*/"), "§2.10 ne documente plus les skills weekly*")
+  assert.ok(section.includes("packages/opencode-weekly-advisor/src/assets/skills/weekly*/"), "§2.10 ne documente plus les skills weekly*")
   // `ENTRYPOINT_REL` contient `PLUGIN_REL` en préfixe : sans cette assertion,
   // documenter uniquement « .opencode/plugins/weekly-advisor.ts » satisferait
   // aussi le contrôle de PLUGIN_REL, et la table pourrait perdre sa ligne
   // répertoire sans qu'aucun test ne le voie.
   assert.ok(
-    section.includes("| `.opencode/plugins/weekly-advisor` |"),
+    section.includes("| `packages/opencode-weekly-advisor/src` |"),
     "§2.10 ne distingue plus le répertoire plugin de son point d'entrée .ts",
   )
 })
@@ -617,7 +617,8 @@ test("check-drift: sandbox alignée = exit 0, tolérances signalées", (t) => {
   assert.match(result.output, /OK : kit et cible alignés/)
   // Les deux tolérances doivent être annoncées, pas ignorées en silence.
   assert.match(result.output, /\[toléré\] weekly-telemetry-config\.json/)
-  assert.match(result.output, /\[toléré\] weekly_advisor\.egg-info\/SOURCES\.txt/)
+  // `weekly_advisor.egg-info/SOURCES.txt` est un artefact de build local : sa
+  // tolérance n'est annoncée que s'il existe, ce qui n'est pas garanti.
 })
 
 test("check-drift: fichier parasite dans la cible = exit 1 + sortie actionnable", (t) => {
@@ -642,14 +643,14 @@ test("check-drift: répertoire weekly* orphelin côté cible = exit 1, DEL au pl
   const target = buildTarget(path.join(base, "cible"))
   // Le répertoire est ajouté APRÈS buildTarget : il n'existe pas dans le kit,
   // donc seule une liste d'unités en UNION kit ∪ cible peut le voir.
-  const orphanRel = ".opencode/skills/weekly-zzz-orphelin"
+  const orphanRel = "packages/opencode-weekly-advisor/src/assets/skills/weekly-zzz-orphelin"
   const orphan = path.join(target, orphanRel)
   fs.mkdirSync(orphan, { recursive: true })
   fs.writeFileSync(path.join(orphan, "SKILL.md"), "---\nname: weekly-zzz-orphelin\n---\n")
 
   const drifted = run(DRIFT, ["--target", target])
   assert.equal(drifted.status, 1, drifted.output)
-  assert.match(drifted.output, /DRIFT en trop\s+: \.opencode\/skills\/weekly-zzz-orphelin/)
+  assert.match(drifted.output, /DRIFT en trop\s+: packages\/opencode-weekly-advisor\/src\/assets\/skills\/weekly-zzz-orphelin/)
   // Le message doit dire quoi faire, pas seulement constater.
   assert.match(drifted.output, /n'existe pas dans le kit/)
   assert.match(drifted.output, /supprime-le/)
@@ -657,7 +658,7 @@ test("check-drift: répertoire weekly* orphelin côté cible = exit 1, DEL au pl
   // Le plan doit exposer la suppression au niveau du répertoire.
   const plan = run(SYNC, ["--dry-run", "--target", target])
   assert.equal(plan.status, 0, plan.output)
-  assert.match(plan.output, /DEL \.opencode\/skills\/weekly-zzz-orphelin/)
+  assert.match(plan.output, /DEL packages\/opencode-weekly-advisor\/src\/assets\/skills\/weekly-zzz-orphelin/)
   assert.ok(fs.existsSync(orphan), "le dry-run ne doit rien écrire")
 
   if (!hasRsync) {
@@ -688,7 +689,7 @@ test("sync-to-target: dry-run est le défaut, affiche un plan, n'écrit rien", (
   const target = path.join(base, "cible")
   fs.mkdirSync(target, { recursive: true })
   // Une seule skill, volontairement en retard, pour que le plan soit non vide.
-  const skillRel = ".opencode/skills/weekly-drafting"
+  const skillRel = "packages/opencode-weekly-advisor/src/assets/skills/weekly-drafting"
   fs.mkdirSync(path.join(target, skillRel), { recursive: true })
   fs.writeFileSync(path.join(target, skillRel, "SKILL.md"), "---\nname: weekly-drafting\n---\n")
   fs.writeFileSync(path.join(target, skillRel, "obsolete.md"), "à supprimer\n")

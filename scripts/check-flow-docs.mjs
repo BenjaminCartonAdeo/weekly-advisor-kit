@@ -27,7 +27,7 @@
  *     `doc/architecture/schemas/<id>.schema.json` — dérive observée : prose
  *     dupliquée qui dérive du validateur moteur).
  *  9. Table branche→skill : la table du worker (§Pre-flight skills) est la
- *     source unique — chaque skill listée existe sous `.opencode/skills/`, et
+ *     source unique — chaque skill listée existe sous `packages/.../src/assets/skills/`, et
  *     l'agent orchestrateur pointe vers le worker au lieu de dupliquer la
  *     table (dérive observée : table recopiée agent/worker, divergence
  *     silencieuse).
@@ -37,8 +37,8 @@
  * **Migration v6.0.q (Task 6)**
  *
  * check-flow-docs.mjs lit désormais le **registre neutre** 
- * `.opencode/plugins/weekly-advisor/tool-registry.ts` au lieu du fichier 
- * d'entrée `.opencode/plugins/weekly-advisor.ts` (hardcodé, dupliquait le 
+ * `packages/opencode-weekly-advisor/src/tool-registry.ts` au lieu du fichier
+ * d'entrée `.opencode/plugins/weekly-advisor.ts` (hardcodé, dupliquait le
  * contrat). La source de vérité est unique : le registre gèle les 21 outils 
  * et les 19 sous-commandes CLI.
  *
@@ -70,7 +70,7 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const REGISTRY_FILE = path.join(ROOT, ".opencode", "plugins", "weekly-advisor", "tool-registry.ts")
+const REGISTRY_FILE = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "tool-registry.ts")
 const ENGINE = path.join(ROOT, ".opencode", "plugins", "weekly-advisor-engine")
 const CLI_DIR = path.join(ENGINE, "weekly_telemetry_aggregator")
 const CLI_FACADE_FILE = path.join(CLI_DIR, "cli.py")
@@ -411,8 +411,8 @@ if (collection.kind === "ok" && docsCounts.length > 0 && collection.collected !=
 // la commande /weekly-review doivent être EXACTEMENT ceux du tableau de l'agent
 // weekly-advisor, dans le même ordre. Empêche la re-divergence des deux
 // présentations du flux (dérive observée : sémantique d'ancre contradictoire).
-const AGENT_FILE = path.join(ROOT, ".opencode", "agents", "weekly-advisor", "weekly-advisor.md")
-const COMMAND_FILE = path.join(ROOT, ".opencode", "commands", "weekly-review.md")
+const AGENT_FILE = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "assets", "agents", "weekly-advisor.md")
+const COMMAND_FILE = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "assets", "commands", "weekly-review.md")
 const TOKEN_RE = /weekly_[a-z_]+/g
 function sectionTools(src, fromHeader, toHeader) {
   const start = src.indexOf(fromHeader)
@@ -435,7 +435,7 @@ ok(
 // subagents) doit être documenté de façon cohérente entre l'agent orchestrateur,
 // son worker et la commande lanceuse. Détecte une re-divergence (ex. retour à
 // un flux séquentiel décrit, ou phrase interdisant le dispatch en subagent).
-const WORKER_FILE = path.join(ROOT, ".opencode", "agents", "weekly-advisor", "weekly-advisor-worker.md")
+const WORKER_FILE = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "assets", "agents", "weekly-advisor-worker.md")
 const agentSrc7 = read(AGENT_FILE)
 const commandSrc7 = read(COMMAND_FILE)
 const frontmatter = (src) => src.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1]?.replace(/\r/g, "") ?? ""
@@ -478,7 +478,7 @@ ok(
 // contrat que le schéma `doc/architecture/schemas/<id>.schema.json` et le
 // validateur moteur (report.py). Zéro dépendance : pas de validateur JSON
 // Schema externe, les contrôles sont codés en dur ci-dessous.
-const SKILLS_DIR = path.join(ROOT, ".opencode", "skills")
+const SKILLS_DIR = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "assets", "skills")
 const ENVELOPES = [
   "weekly-quality-audit/audit-findings",
   "weekly-watch-review/weekly-watch-findings-raw",
@@ -588,7 +588,7 @@ for (const pair of ENVELOPES) {
 
 // Table branche→skill : source unique = worker §Pre-flight skills. Le check
 // extrait les noms en backticks des lignes de table, vérifie que chaque skill
-// existe sous `.opencode/skills/`, et que l'agent pointe vers le worker sans
+// existe sous `packages/.../src/assets/skills/`, et que l'agent pointe vers le worker sans
 // recopier la table.
 console.log("— Surface 9 : table branche→skill (source unique worker)")
 const preflightAt = workerSrc.indexOf("## Pre-flight skills")
@@ -599,7 +599,7 @@ const tableSkills = [...tableZone.matchAll(/^\|[^|\n]*\|([^|\n]*)\|/gm)]
 ok("worker §Pre-flight skills liste ≥1 skill en table", tableSkills.length > 0)
 for (const skill of tableSkills) {
   ok(
-    `skill de branche "${skill}" existe sous .opencode/skills/`,
+    `skill de branche "${skill}" existe sous packages/.../src/assets/skills/`,
     fs.existsSync(path.join(SKILLS_DIR, skill, "SKILL.md")),
   )
 }

@@ -211,7 +211,7 @@ function checkPluginStructure() {
   recordCheck("Plugin entry point", true, null, null)
 
   // Check package.json constraint
-  const pkgPath = path.join(config.kitRoot, ".opencode", "package.json")
+  const pkgPath = path.join(config.kitRoot, "packages", "opencode-weekly-advisor", "package.json")
   if (!fs.existsSync(pkgPath)) {
     const reason = `package.json not found: ${pkgPath}`
     log(`  error: ${reason}`)
@@ -227,9 +227,9 @@ function checkPluginStructure() {
 
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"))
-    const depVersion = pkg.dependencies?.["@opencode-ai/plugin"]
+    const depVersion = pkg.dependencies?.["@opencode/plugin"]
     if (!depVersion) {
-      const reason = "@opencode-ai/plugin not declared in dependencies"
+      const reason = "@opencode/plugin not declared in dependencies"
       log(`  error: ${reason}`)
       recordCheck("Package constraint", false, null, reason)
       if (isStrict) {
@@ -241,11 +241,11 @@ function checkPluginStructure() {
       return false
     }
 
-    log(`  @opencode-ai/plugin: ${depVersion}`)
+    log(`  @opencode/plugin: ${depVersion}`)
 
-    // Verify floor: >=1.18.29 <2.0.0
-    if (!depVersion.includes(">=1.18.29") && !depVersion.includes("1.18.29")) {
-      const reason = `constraint does not include floor >=1.18.29: ${depVersion}`
+    // Verify floor: >=2.6.0 <3.0.0
+    if (!depVersion.includes(">=2.6.0")) {
+      const reason = `constraint does not include floor >=2.6.0: ${depVersion}`
       log(`  warning: ${reason}`)
       if (isStrict) {
         logError(`  FAIL`)
@@ -285,9 +285,9 @@ function checkRegistry() {
 
   const registryPath = path.join(
     config.kitRoot,
-    ".opencode",
-    "plugins",
-    "weekly-advisor",
+    "packages",
+    "opencode-weekly-advisor",
+    "src",
     "tool-registry.ts",
   )
   if (!fs.existsSync(registryPath)) {

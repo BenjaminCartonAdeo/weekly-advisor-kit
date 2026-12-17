@@ -7,12 +7,12 @@ import { fileURLToPath } from "node:url"
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const read = (relativePath) => fs.readFileSync(path.join(ROOT, relativePath), "utf8")
 
-const WORKER = ".opencode/agents/weekly-advisor/weekly-advisor-worker.md"
-const AUDIT = ".opencode/skills/weekly-quality-audit/SKILL.md"
-const WATCH = ".opencode/skills/weekly-watch-review/SKILL.md"
-const REMEDIATION = ".opencode/skills/harness-remediation/SKILL.md"
-const DRAFTING = ".opencode/skills/weekly-drafting/SKILL.md"
-const GUARDRAILS = ".opencode/skills/weekly-safety-guardrails/SKILL.md"
+const WORKER = "packages/opencode-weekly-advisor/src/assets/agents/weekly-advisor-worker.md"
+const AUDIT = "packages/opencode-weekly-advisor/src/assets/skills/weekly-quality-audit/SKILL.md"
+const WATCH = "packages/opencode-weekly-advisor/src/assets/skills/weekly-watch-review/SKILL.md"
+const REMEDIATION = "packages/opencode-weekly-advisor/src/assets/skills/harness-remediation/SKILL.md"
+const DRAFTING = "packages/opencode-weekly-advisor/src/assets/skills/weekly-drafting/SKILL.md"
+const GUARDRAILS = "packages/opencode-weekly-advisor/src/assets/skills/weekly-safety-guardrails/SKILL.md"
 
 test("audit worker defines a schema-valid bounded transcript artifact", () => {
   const source = read(WORKER)

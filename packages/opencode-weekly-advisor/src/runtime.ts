@@ -3,9 +3,14 @@
  *
  * Toutes les capacités d'exécution dont dépend un outil : résolution de racine,
  * pré-flight, ancre, appel CLI, transport JSON par fichier temporaire et gate de
- * portabilité. Aucun import de `@opencode-ai/plugin` : les adaptateurs V1 et V2
- * construisent une instance et la passent aux outils, ce qui garantit que les
- * deux versions partagent exactement le même comportement.
+ * portabilité. Aucun import de SDK : les adaptateurs construisent une instance
+ * et la passent aux outils, ce qui garantit que tous les hôtes partagent
+ * exactement le même comportement.
+ *
+ * Le moteur Python vit dans `<racine>/engine` du paquet npm ; `WEEKLY_ENGINE_DIR`
+ * (kit source) et `WEEKLY_KIT_ROOT` restent des overrides explicites. Le cwd de
+ * chaque sous-commande est le moteur, jamais `node_modules` : l'output dir par
+ * défaut est `<projet>/.weekly-advisor/reports`.
  *
  * Deux propriétés structurantes :
  *
@@ -38,25 +43,33 @@ import os from "node:os"
 import path from "node:path"
 import { execFile } from "node:child_process"
 
-import { ANCHOR_FILE, defaultEnv, resolveEngine, resolveKitRoot, type Env, type RootCandidate } from "./paths.ts"
+import {
+  ANCHOR_FILE,
+  PACKAGE_ROOT,
+  defaultEnv,
+  resolveEngine,
+  resolveKitRoot,
+  type Env,
+  type RootCandidate,
+} from "./paths.ts"
 import { preflight } from "./preflight.ts"
 import type { EngineLoc, PreflightResult, PortabilityOutcome, RuntimeApi, SkillVerifyDetail, StagedPayload } from "./types.ts"
 
 /** Localisation fournie par l'adaptateur : chaque source est optionnelle. */
 export interface RuntimeLocation {
-  /**
-   * Répertoire absolu du point d'entrée (connu de l'adaptateur) — retenu
-   * uniquement s'il porte réellement un `weekly-advisor-engine`.
-   */
-  readonly entrypointDirectory?: string;
   /** `ctx.worktree` côté V1. */
   readonly v1Worktree?: string;
   /** `ctx.directory` côté V1. */
   readonly v1Directory?: string;
   /** `input.directory` côté V2. */
   readonly v2Directory?: string;
-  /** Répertoire projet V2. */
+  /** Répertoire projet V2 réduit (`canonical` puis `directory`). */
   readonly v2ProjectDirectory?: string;
+  /**
+   * Projet courant pour le JSON runtime (`project_root`, `output_dir`), quel
+   * que soit l'hôte. Repli : métadonnées V2, répertoire V1, puis `cwd`.
+   */
+  readonly projectDirectory?: string;
   /** Repli explicite, sinon `process.cwd()`. */
   readonly cwd?: string;
 }
@@ -66,6 +79,12 @@ export interface RuntimeOptions {
   readonly location: RuntimeLocation;
   /** Environnement de lecture, `process.env` par défaut. */
   readonly env?: Env;
+  /**
+   * Racine du paquet npm, candidate interne de plus faible priorité qu'un
+   * contexte explicite. `PACKAGE_ROOT` par défaut ; injectable pour que des
+   * tests n'observent jamais l'`engine/` construit du paquet.
+   */
+  readonly packageRoot?: string;
 }
 
 /** Buffer maximal de sortie CLI — gelé. */
@@ -168,22 +187,36 @@ export class WeeklyRuntime implements RuntimeApi {
   /** Racine du kit, figée à la construction : jamais mutée par un autre runtime. */
   readonly root: string
 
+  /** Projet courant : porte `project_root` et l'output dir par défaut. */
+  readonly projectRoot: string
+
   /** Environnement capturé par instance — `process.env` par défaut. */
   private readonly env: Env
 
   constructor(options: RuntimeOptions) {
     this.env = options.env ?? defaultEnv()
-    this.root = resolveKitRoot(this.rootCandidates(options.location), this.env)
+    const location = options.location
+    this.projectRoot = path.resolve(
+      location.projectDirectory ??
+        location.v2ProjectDirectory ??
+        location.v1Directory ??
+        location.v1Worktree ??
+        location.cwd ??
+        process.cwd(),
+    )
+    this.root = resolveKitRoot(this.rootCandidates(location), this.env, options.packageRoot ?? PACKAGE_ROOT)
   }
 
   /**
-   * Ordre normatif des racines, du plus prioritaire au moins prioritaire. Le
-   * candidat « point d'entrée » est le seul écartable, et uniquement quand il ne
-   * porte pas de moteur : il ne peut donc pas masquer un contexte valide.
+   * Ordre normatif des racines, du plus prioritaire au moins prioritaire. La
+   * racine du paquet (`import.meta.url`) est insérée par `paths.ts` entre
+   * `WEEKLY_ENGINE_DIR` et les sources du contexte ; elle n'est retenue que si
+   * elle porte un moteur.
    */
   static readonly rootPrecedence = [
     "WEEKLY_KIT_ROOT",
-    "entrypoint",
+    "WEEKLY_ENGINE_DIR",
+    "package-root",
     "v1-worktree",
     "v1-directory",
     "v2-directory",
@@ -192,13 +225,13 @@ export class WeeklyRuntime implements RuntimeApi {
   ] as const
 
   /**
-   * Candidats de racine dans l'ordre ci-dessus. Les valeurs sont rendues telles
+   * Candidats de racine dans l'ordre ci-dessus, hors sources d'environnement et
+   * racine du paquet (gérées par `paths.ts`). Les valeurs sont rendues telles
    * quelles (non résolues) : l'adaptateur a déjà fourni des chemins absolus, et
    * résoudre une valeur inexistante déformerait le message du pré-flight.
    */
   private rootCandidates(location: RuntimeLocation): readonly RootCandidate[] {
     return [
-      { label: "entrypoint", value: location.entrypointDirectory },
       { label: "v1-worktree", value: location.v1Worktree },
       { label: "v1-directory", value: location.v1Directory },
       { label: "v2-directory", value: location.v2Directory },
@@ -218,7 +251,7 @@ export class WeeklyRuntime implements RuntimeApi {
    * deux outils sans reconstruire le runtime.
    */
   get engine(): EngineLoc {
-    return resolveEngine(this.root, this.env)
+    return resolveEngine(this.root, this.env, this.projectRoot)
   }
 
   /** Localise moteur + interpréteur + config + output dir. */
@@ -282,9 +315,9 @@ export class WeeklyRuntime implements RuntimeApi {
    *
    * Options `execFile` conservées à l'identique : `cwd` = moteur, timeout fourni,
    * buffer 64 MiB, `PYTHONUTF8`/`PYTHONIOENCODING` forcés (Windows : consoles
-   * cp1252/cp850). `--config` n'est émis que si le fichier existe — absent du
-   * disque, le CLI retombe sur sa découverte par défaut (même chemin
-   * `<cwd>/weekly-telemetry-config.json`, comportement inchangé).
+   * cp1252/cp850). `--config` reçoit le JSON runtime (projet + output_dir),
+   * matérialisé dans un répertoire temporaire puis supprimé : le moteur ne peut
+   * ni retomber sur un output dir dans `node_modules`, ni ignorer le projet.
    *
    * @param args sous-commande et ses options
    * @param timeoutMs budget de la sous-commande
@@ -295,13 +328,20 @@ export class WeeklyRuntime implements RuntimeApi {
    */
   runCli(args: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
     if (signal?.aborted) return Promise.reject(abortError(args))
-    const { engine, python, configPath } = this.engine
-    const argv = [
-      "-m",
-      "weekly_telemetry_aggregator",
-      ...(fs.existsSync(configPath) ? ["--config", configPath] : []),
-      ...args,
-    ]
+    const { engine, python, config } = this.engine
+    // JSON runtime matérialisé hors `node_modules` : projet + output_dir absolu
+    // dans le projet. Un fichier temporaire (0700) évite de polluer le projet et
+    // est supprimé à la fin de l'appel, succès, échec ou annulation.
+    const stagingDir = fs.mkdtempSync(path.join(path.resolve(os.tmpdir()), "weekly-config-"))
+    const runtimeConfig = path.join(stagingDir, "weekly-telemetry-config.json")
+    const cleanup = () => fs.rmSync(stagingDir, { recursive: true, force: true })
+    try {
+      fs.writeFileSync(runtimeConfig, JSON.stringify(config), "utf8")
+    } catch (error) {
+      cleanup()
+      throw error
+    }
+    const argv = ["-m", "weekly_telemetry_aggregator", "--config", runtimeConfig, ...args]
     return new Promise((resolve, reject) => {
       execFile(
         python,
@@ -317,6 +357,7 @@ export class WeeklyRuntime implements RuntimeApi {
           ...(signal ? { signal } : {}),
         },
         (err, stdout, stderr) => {
+          cleanup()
           if (!err) return resolve(stdout.trim())
           if (signal?.aborted) return reject(abortError(args))
           const detail = (stderr || stdout || "").trim().split("\n").slice(-12).join("\n")

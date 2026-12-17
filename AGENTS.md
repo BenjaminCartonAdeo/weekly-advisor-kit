@@ -15,10 +15,11 @@ remédiation harness-eval et rapport final.
 
 - `.opencode/skills/` — skills du plugin weekly-advisor, une par étape du pipeline
 - `.opencode/plugins/weekly-advisor-engine/` — moteur Python (agrégation, décisions)
-- `.opencode/plugins/weekly-advisor/` — paquet plugin TypeScript (cœur neutre + adaptateurs V1/V2)
+- `packages/opencode-weekly-advisor/` — paquet npm du plugin TypeScript (cœur neutre + adaptateurs V1/V2)
 - `.opencode/agents/` et `.opencode/commands/` — harnais de travail
 - `.harness-eval/rules/` — règles custom du scanner harness-eval (ne pas modifier)
-- `scripts/install.mjs` — installeur manifesté (sha256, cible configurable)
+- `scripts/install.mjs` — installeur manifesté (sha256, cible configurable) — voie dev/legacy
+- `scripts/sync-version.mjs` — alignement version moteur (`pyproject.toml`) → `packages/opencode-weekly-advisor/package.json` (`--check` pour la CI)
 - `scripts/sync-to-target.sh` / `scripts/check-drift.sh` — synchronisation kit → cible cron et garde anti-drift
 - `scripts/tests/` — tests de contrat node (`node --test scripts/tests/*.test.mjs`)
 
@@ -31,7 +32,16 @@ remédiation harness-eval et rapport final.
   toujours exécuté + smoke strict V1/V2 opt-in, anti-drift `SKIP` si cible absente),
   `repowise` (couverture/sécurité/risque non bloquantes au démarrage, après
   vérification bloquante que le rapport lcov est résolu).
-- **Installeur manifesté** : `node scripts/install.mjs <dry-run|install|upgrade|doctor|uninstall>`
+- **Publication npm** (`.github/workflows/publish.yml`, manuel `workflow_dispatch`) :
+  `npm ci` → build (`dist/` + `engine/` + `assets/`) → `npm pack` avec assertions de
+  contenu → `node scripts/sync-version.mjs` → `npm publish --provenance --access public`.
+  Voie d'installation principale : `opencode plugin add opencode-weekly-advisor`
+  (ou `"plugins": ["opencode-weekly-advisor"]`).
+- **Version & changesets** : `pyproject.toml` du moteur est la source de vérité ;
+  `scripts/sync-version.mjs --check` vérifie l'alignement du paquet npm sans écrire
+  (`package.json` n'est réécrit qu'au publish, jamais commité). `.changeset/config.json`
+  est la configuration minimale changesets (`access: public`, `baseBranch: main`).
+- **Installeur manifesté** (voie dev/legacy) : `node scripts/install.mjs <dry-run|install|upgrade|doctor|uninstall>`
   — manifeste `.weekly-advisor-manifest.json` (sha256) construit depuis `git ls-files`
   (seuls les fichiers suivis sont installés), cible via `--target` /
   `$WEEKLY_INSTALL_TARGET` / `$WEEKLY_SYNC_TARGET` (défaut `../Adeo`), codes de

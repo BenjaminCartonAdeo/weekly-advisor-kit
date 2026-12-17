@@ -8,10 +8,10 @@
 #
 # PÉRIMÈTRES SYNCHRONISÉS (7 unités : 5 répertoires + 2 fichiers)
 #   1. .opencode/plugins/weekly-advisor-engine   (moteur Python)
-#   2. .opencode/skills/weekly*/                 (une skill par répertoire)
-#   3. .opencode/plugins/weekly-advisor          (plugin TypeScript)
-#   4. .opencode/agents/weekly-advisor           (agents markdown)
-#   5. .opencode/commands/weekly-review.md       (commande — unité FICHIER)
+#   2. packages/opencode-weekly-advisor/src/assets/skills/weekly*/                 (une skill par répertoire)
+#   3. packages/opencode-weekly-advisor/src          (plugin TypeScript)
+#   4. packages/opencode-weekly-advisor/src/assets/agents           (agents markdown)
+#   5. packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md       (commande — unité FICHIER)
 #   6. .opencode/plugins/weekly-advisor.ts       (point d'entrée — unité FICHIER)
 #   7. .harness-eval/rules                       (jeu de règles harness-eval)
 #   Les 6 premières constituent le périmètre du cron : tout ce que le cron
@@ -120,11 +120,11 @@ WA_EXCLUDES=(
 # Les 7 unités du périmètre cron (cf. en-tête + unit_lines). Les chemins sont
 # relatifs à la racine kit ET à la racine cible : même nom des deux côtés.
 ENGINE_REL=".opencode/plugins/weekly-advisor-engine"
-PLUGIN_REL=".opencode/plugins/weekly-advisor"
-AGENTS_REL=".opencode/agents/weekly-advisor"
-COMMAND_REL=".opencode/commands/weekly-review.md"
+PLUGIN_REL="packages/opencode-weekly-advisor/src"
+AGENTS_REL="packages/opencode-weekly-advisor/src/assets/agents"
+COMMAND_REL="packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md"
 ENTRYPOINT_REL=".opencode/plugins/weekly-advisor.ts"
-SKILLS_REL=".opencode/skills"
+SKILLS_REL="packages/opencode-weekly-advisor/src/assets/skills"
 RULES_REL=".harness-eval/rules"
 
 usage() {
@@ -138,9 +138,9 @@ sync-to-target.sh — copie le kit (source de vérité) vers la cible du cron.
 
 Env : WEEKLY_SYNC_TARGET (racine de la cible ; défaut : <dirname du kit>/Adeo)
 Périmètres (7 unités) :
-  .opencode/plugins/weekly-advisor-engine   .opencode/skills/weekly*/
-  .opencode/plugins/weekly-advisor          .opencode/agents/weekly-advisor
-  .opencode/commands/weekly-review.md       (unité fichier)
+  .opencode/plugins/weekly-advisor-engine   packages/opencode-weekly-advisor/src/assets/skills/weekly*/
+  packages/opencode-weekly-advisor/src          packages/opencode-weekly-advisor/src/assets/agents
+  packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md       (unité fichier)
   .opencode/plugins/weekly-advisor.ts       (unité fichier — point d'entrée)
   .harness-eval/rules                       (règles harness-eval — gate portabilité)
 Codes : 0 succès, 1 erreur d'exécution, 2 usage invalide.

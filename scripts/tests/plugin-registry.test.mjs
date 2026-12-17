@@ -1,4 +1,4 @@
-// Contrat du registre neutre d'outils (`.opencode/plugins/weekly-advisor/tool-registry.ts`).
+// Contrat du registre neutre d'outils (`packages/opencode-weekly-advisor/src/tool-registry.ts`).
 //
 // Le registre est censé être la source de vérité unique du contrat V1. Ce test
 // le confronte donc à la fixture gelée — même confrontation que
@@ -22,8 +22,8 @@ import {
   TOOL_DEFAULTS,
   TOOL_NAMES,
   TOOL_REGISTRY,
-} from "../../.opencode/plugins/weekly-advisor/tool-registry.ts"
-import { WeeklyRuntime } from "../../.opencode/plugins/weekly-advisor/runtime.ts"
+} from "../../packages/opencode-weekly-advisor/src/tool-registry.ts"
+import { WeeklyRuntime } from "../../packages/opencode-weekly-advisor/src/runtime.ts"
 import { makeCapturingKit } from "./helpers/fake-kit.mjs"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
@@ -35,7 +35,12 @@ const CONTRACT = JSON.parse(
 function runtimeFor(kit) {
   return new WeeklyRuntime({
     location: { v1Worktree: kit.root },
-    env: { WEEKLY_PYTHON: kit.python, CAPTURE: kit.capture },
+    env: {
+      WEEKLY_KIT_ROOT: kit.root,
+      WEEKLY_PYTHON: kit.python,
+      XDG_CONFIG_HOME: path.join(kit.root, "config-home"),
+      CAPTURE: kit.capture,
+    },
   })
 }
 

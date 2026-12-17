@@ -8,7 +8,7 @@
 // même commit que le changement de contrat.
 //
 // Source de vérité UNIQUE depuis Task 6 : le registre neutre
-// `.opencode/plugins/weekly-advisor/tool-registry.ts`. Ce test lit le registre
+// `packages/opencode-weekly-advisor/src/tool-registry.ts`. Ce test lit le registre
 // et le croise avec la fixture pour garantir la cohérence.
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -91,7 +91,7 @@ let REGISTRY_TOOLS = []
 let registryLoadError = null
 try {
   const registryUrl = new URL(
-    "../../.opencode/plugins/weekly-advisor/tool-registry.ts",
+    "../../packages/opencode-weekly-advisor/src/tool-registry.ts",
     import.meta.url,
   )
   const registryModule = await import(registryUrl.href)
@@ -219,12 +219,12 @@ test("registry timeouts and anchoring match fixture", () => {
 // Dual entrypoint validation
 // ---------------------------------------------------------------------------
 
-test("dual entrypoint plugin exports {id, server, setup} interface", async () => {
+test("V2 entrypoint plugin exports {id, setup} interface", async () => {
   const plugin = await import(new URL("../../.opencode/plugins/weekly-advisor.ts", import.meta.url).href)
   assert.equal(typeof plugin.default, "object", "entrypoint exports default object")
   assert.equal(plugin.default.id, "weekly-advisor", "plugin id is correct")
-  assert.equal(typeof plugin.default.server, "function", "server property is function (MCP transport)")
   assert.equal(typeof plugin.default.setup, "function", "setup is function")
+  assert.equal("server" in plugin.default, false, "plus de transport V1")
 })
 
 test("registry fields match fixture fields exactly", () => {

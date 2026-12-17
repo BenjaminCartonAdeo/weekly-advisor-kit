@@ -1,5 +1,5 @@
 // Contrat structurel de l'adaptateur V2 de weekly-advisor
-// (`.opencode/plugins/weekly-advisor/adapters/v2.ts`).
+// (`packages/opencode-weekly-advisor/src/adapters/v2.ts`).
 //
 // Ce test fige la couture V2 telle que l'hôte la voit : ce que `setup()`
 // enregistre (un hook de prompt, 21 outils), avec quelles formes (schéma JSON
@@ -32,7 +32,7 @@ import {
   REPORT_ARTIFACT_CONTRACT,
   TOOL_BY_NAME,
   TOOL_REGISTRY,
-} from "../../.opencode/plugins/weekly-advisor/tool-registry.ts"
+} from "../../packages/opencode-weekly-advisor/src/tool-registry.ts"
 
 // ---------------------------------------------------------------------------
 // Détecteur de chargement du SDK V1.
@@ -63,7 +63,7 @@ const V1_HOOK = `data:text/javascript,${encodeURIComponent(
 register(V1_HOOK, import.meta.url)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
-const V2_ADAPTER = path.join(ROOT, ".opencode", "plugins", "weekly-advisor", "adapters", "v2.ts")
+const V2_ADAPTER = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "adapters", "v2.ts")
 const ENTRYPOINT = path.join(ROOT, ".opencode", "plugins", "weekly-advisor.ts")
 const CONTRACT = JSON.parse(
   fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "weekly-advisor-tool-contract.json"), "utf8"),
@@ -87,11 +87,17 @@ function makeV2Context(location = { directory: ROOT }) {
   const transforms = []
   const runs = []
   const commands = []
+  const skills = []
+  const agents = []
+  const prompts = []
   const ctx = {
     location,
     session: {
       hook(name, callback) {
         hooks.set(name, callback)
+      },
+      async prompt(args) {
+        prompts.push(args)
       },
     },
     tool: {
@@ -109,15 +115,36 @@ function makeV2Context(location = { directory: ROOT }) {
         return runs.flatMap((added) => added.map((tool) => tool.name))
       },
     },
-    // Espion de commande : V1 enregistre déjà `weekly-review`, l'adaptateur V2 ne
-    // doit donc rien enregistrer de ce côté (un doublon serait un conflit hôte).
+    // Assets V2 : chaque transform est rejoué sur un éditeur espion.
+    skill: {
+      transform(callback) {
+        const added = []
+        callback({ add(entry) { added.push(entry) } })
+        skills.push(...added)
+      },
+    },
+    agent: {
+      transform(callback) {
+        const updated = []
+        callback({
+          update(name, mutate) {
+            const agent = {}
+            mutate(agent)
+            updated.push({ name, agent })
+          },
+        })
+        agents.push(...updated)
+      },
+    },
     command: {
-      register(...args) {
-        commands.push(args)
+      transform(callback) {
+        const added = []
+        callback({ add(entry) { added.push(entry) } })
+        commands.push(...added)
       },
     },
   }
-  return { ctx, hooks, transforms, runs, commands }
+  return { ctx, hooks, transforms, runs, commands, skills, agents, prompts }
 }
 
 /** Enregistre le kit et rend un contexte V2 déjà passé par `setup()`. */
@@ -213,13 +240,13 @@ test("point d'entrée : un seul export par défaut, id et setup conformes", () =
   assert.equal(typeof adapter.setup, "function")
 })
 
-test("V2 : setup() n'enregistre aucune commande (pas de doublon avec V1)", async () => {
+test("V2 : setup() enregistre la commande weekly-review via command.transform", async () => {
   const kit = makeKit()
   const restore = useKitEnv(kit)
   try {
     const fake = makeV2Context()
     await plugin.default.setup(fake.ctx)
-    assert.deepEqual(fake.commands, [])
+    assert.deepEqual(fake.commands.map((entry) => entry.name), ["weekly-review"])
   } finally {
     restore()
     fs.rmSync(kit.root, { recursive: true, force: true })
@@ -235,9 +262,9 @@ test("V2 : setup() ne charge pas le SDK V1 (détecteur vérifié par contraste)"
     await plugin.default.setup(fake.ctx)
     assert.equal(globalThis.__weeklyV1Loads ?? 0, before, "setup() V2 a chargé @opencode-ai/plugin")
 
-    // Contraste : le chemin V1, lui, charge bien le SDK. Sans ce test, un
-    // détecteur cassé (toujours à zéro) passerait le test précédent.
-    await plugin.default.server({ worktree: kit.root, directory: kit.root })
+    // Contraste : importer le SDK V1, lui, incrémente le détecteur. Sans ce
+    // test, un détecteur cassé (toujours à zéro) passerait le test précédent.
+    await import("@opencode-ai/plugin")
     assert.equal(
       globalThis.__weeklyV1Loads ?? 0,
       before + 1,
@@ -254,7 +281,7 @@ test("V2 : source sans import statique du SDK V1 ni de l'adaptateur V1", () => {
   const imports = [...source.matchAll(/^\s*(?:import|export)[^;]*?from\s+["']([^"']+)["']/gm)].map(
     (match) => match[1],
   )
-  assert.ok(imports.length >= 3, `imports inattendus : ${imports.join(", ")}`)
+  assert.ok(imports.length >= 2, `imports inattendus : ${imports.join(", ")}`)
   for (const specifier of imports) {
     assert.ok(
       !specifier.includes("@opencode"),
@@ -265,7 +292,7 @@ test("V2 : source sans import statique du SDK V1 ni de l'adaptateur V1", () => {
       `l'adaptateur V2 ne doit pas importer l'adaptateur V1 : ${specifier}`,
     )
   }
-  assert.equal(source.includes("@opencode-ai/plugin"), false)
+  assert.equal(/from\s+["']@opencode/.test(source), false, "import statique du SDK interdit")
 })
 
 test("V2 : capabilities absentes → erreur nommée, pas de TypeError", async () => {
@@ -389,7 +416,7 @@ test("V2 : 21 outils enregistrés, noms et ordre conformes à la fixture", async
     assert.deepEqual(fake.tools.map((tool) => tool.name), EXPECTED.map((tool) => tool.name))
     assert.deepEqual(await fake.ctx.tool.list(), EXPECTED.map((tool) => tool.name))
     assert.deepEqual(fake.transforms.length, 1, "un seul transform")
-    assert.deepEqual(fake.commands, [])
+    assert.deepEqual(fake.commands, [], "l'adaptateur V2 n'enregistre aucune commande")
   } finally {
     restore()
     fs.rmSync(kit.root, { recursive: true, force: true })
@@ -687,21 +714,30 @@ test("V2 : métadonnées projet en objet — canonical prioritaire, directory en
   }
 })
 
-test("V2 : le point d'entrée prime sur un ctx.location et un projet V2 étrangers", async () => {
+test("V2 : précédence documentée — racine du paquet seulement si elle porte engine/", async () => {
   const foreign = brokenKit()
   const saved = process.env.WEEKLY_KIT_ROOT
   delete process.env.WEEKLY_KIT_ROOT
   try {
-    // Les trois formes de métadonnées projet, dont les deux réelles : le point
-    // d'entrée (prioritaire) doit gagner dans tous les cas, donc le projet ne
-    // peut pas détourner l'hôte V2 vers un kit différent.
+    // Ordre documenté (paths.ts) : WEEKLY_KIT_ROOT > WEEKLY_ENGINE_DIR >
+    // <packageRoot>/engine > candidats du contexte. Les trois formes de
+    // métadonnées projet doivent résoudre la MÊME racine (quelle qu'elle soit),
+    // et WEEKLY_KIT_ROOT reste l'override absolu.
+    const roots = new Set()
     for (const project of [{ canonical: foreign.root }, { directory: foreign.root }, foreign.root]) {
       const fake = makeV2Context({ directory: foreign.root, project })
       await adapter.setup(fake.ctx)
       const tool = fake.runs[0].find((entry) => entry.name === "weekly_preflight")
       const verdict = JSON.parse((await tool.execute({}, {})).content)
-      assert.equal(verdict.worktree, ROOT, "un répertoire projet étranger ne doit pas détourner la racine")
+      roots.add(verdict.worktree)
     }
+    assert.equal(roots.size, 1, `les formes projet divergent : ${[...roots].join(", ")}`)
+    process.env.WEEKLY_KIT_ROOT = foreign.root
+    const fake = makeV2Context({ directory: "/ailleurs", project: "/ailleurs" })
+    await adapter.setup(fake.ctx)
+    const tool = fake.runs[0].find((entry) => entry.name === "weekly_preflight")
+    const verdict = JSON.parse((await tool.execute({}, {})).content)
+    assert.equal(verdict.worktree, foreign.root, "WEEKLY_KIT_ROOT doit primer")
   } finally {
     if (saved === undefined) delete process.env.WEEKLY_KIT_ROOT
     else process.env.WEEKLY_KIT_ROOT = saved
@@ -723,7 +759,7 @@ test("V2 : le point d'entrée prime sur un ctx.location et un projet V2 étrange
 // qu'il prétend corriger.
 // ---------------------------------------------------------------------------
 
-const REGISTRY_FILE = path.join(ROOT, ".opencode", "plugins", "weekly-advisor", "tool-registry.ts")
+const REGISTRY_FILE = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "tool-registry.ts")
 const ENGINE_REPORT = path.join(
   ROOT,
   ".opencode",

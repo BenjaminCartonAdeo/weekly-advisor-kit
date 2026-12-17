@@ -34,6 +34,25 @@ Le cœur est 100 % déterministe : le moteur Python lit directement la télémé
 
 Prérequis : `uv`, Python ≥ 3.11, `opencode` V1 ≥ 1.18.29 (ou V2 `2.*`) avec un modèle authentifié (`opencode auth login`), `harness-eval` ≥ 7.9.0 pour l'étape 5. Détails et alternatives : [`INSTALL.md`](INSTALL.md).
 
+### Via npm (recommandé)
+
+```sh
+opencode plugin add opencode-weekly-advisor
+```
+
+ou, dans `opencode.json` :
+
+```json
+{ "plugins": ["opencode-weekly-advisor"] }
+```
+
+Le paquet npm contient le plugin compilé (`dist/`), le moteur Python (`engine/`) et
+les assets Markdown (`assets/` : skills, agents, commands). Mise à jour : relancer
+la commande ou `npm update opencode-weekly-advisor`. La configuration du moteur
+(`weekly-telemetry-config.json`) reste à adapter ([`INSTALL.md`](INSTALL.md) §2.3).
+
+### Depuis le dépôt (développement / legacy)
+
 ```sh
 git clone https://github.com/BenjaminCartonAdeo/weekly-advisor-kit.git && cd weekly-advisor-kit
 uv sync --project .opencode/plugins/weekly-advisor-engine --extra dev
@@ -137,10 +156,15 @@ et isole les données par version (`XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_H
 `--dry-run`, `--verify`, `--version <v>`, `--force`, `--keep <n>`. La config
 `~/.config/opencode/` reste partagée volontairement (aucune clé `plugin`).
 
-**Distribution.** Local-only : le plugin vit dans `.opencode/plugins/` et est
-auto-découvert par opencode — pas de publication npm (`private: true`), pas de
-dépendance npm V2 au runtime (l'adaptateur V2 est structurel), et aucun Bun
-requis au runtime.
+**Distribution.** Le plugin est publié sur npm sous `opencode-weekly-advisor`
+(`packages/opencode-weekly-advisor` : `dist/`, `engine/`, `assets/`) via
+`.github/workflows/publish.yml` (`workflow_dispatch`, `npm publish --provenance
+--access public`). La version du paquet est synchronisée depuis le moteur Python
+(`scripts/sync-version.mjs`, `pyproject.toml` = source de vérité) et n'est jamais
+bumpée à la main. En développement, le plugin vit dans `.opencode/plugins/` et est
+auto-découvert par opencode ; `scripts/install.mjs` reste la voie dev/legacy pour
+déployer le kit complet vers une cible. Pas de dépendance npm V2 au runtime
+(l'adaptateur V2 est structurel), et aucun Bun requis au runtime.
 
 ## Quickstart
 
@@ -238,6 +262,10 @@ La CI (`.github/workflows/ci.yml`) s'organise en trois jobs :
 | `ts` | `npm ci` sur le lockfile public, typecheck et tests du paquet plugin TypeScript |
 | `test` (Ubuntu + Windows) | `uv sync --frozen --all-extras`, ruff check/format, 1212 tests pytest (coverage lcov sur Linux), packaging `uv build` + contenu du wheel, validation de l'entrée duale Node 24, tests de contrat node (Ubuntu), gate G1 `check-flow-docs.mjs`, smoke `--non-strict` toujours exécuté et smoke strict V1/V2 opt-in si les binaires sont provisionnés, garde anti-drift (SKIP explicite si la cible est absente) |
 | `repowise` | gates couverture/sécurité/risque (`continue-on-error: true`, non bloquantes au démarrage) précédées d'une vérification bloquante que le rapport lcov est résolu |
+
+La publication npm est un workflow séparé et manuel : `.github/workflows/publish.yml`
+(`workflow_dispatch` → `npm ci`, build, tarball vérifié, `scripts/sync-version.mjs`,
+`npm publish --provenance --access public`).
 
 Commits en [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…). La spécification vit dans [`doc/spec/`](doc/spec/README.md), l'architecture dans [`doc/architecture/`](doc/architecture/README.md), l'installation pas à pas dans [`INSTALL.md`](INSTALL.md).
 

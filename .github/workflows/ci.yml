@@ -22,18 +22,58 @@ jobs:
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: .opencode/package-lock.json
-      - name: Install (lockfile public reproductible)
+      - name: Install (lockfile racine reproductible)
         # Tous les `resolved` du lockfile pointent vers registry.npmjs.org :
         # un runner GitHub n'a pas accès aux registres internes (404).
-        run: npm --prefix .opencode ci
+        run: npm ci
+      - name: Version moteur ↔ paquet npm (mode --check, sans écriture)
+        run: node scripts/sync-version.mjs --check
       - name: Typecheck (paquet plugin)
-        run: npm --prefix .opencode/plugins/weekly-advisor run typecheck
+        run: npm --prefix packages/opencode-weekly-advisor run typecheck
       - name: Tests (paquet plugin)
         # Périmètre = paquet plugin uniquement : les contrats scripts/tests et
         # check-flow-docs dépendent d'artefacts locaux et sont déjà couverts
         # par le job `test`.
-        run: npm --prefix .opencode/plugins/weekly-advisor run test
+        run: npm --prefix packages/opencode-weekly-advisor run test
+      - name: Build (dist + engine + assets)
+        run: npm --prefix packages/opencode-weekly-advisor run build
+      - name: Tarball (npm pack --json + assertions de contenu)
+        working-directory: packages/opencode-weekly-advisor
+        run: |
+          npm pack --json > pack.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const [report] = JSON.parse(fs.readFileSync("pack.json", "utf8"));
+            const files = new Set(report.files.map((file) => file.path));
+            const required = ["dist/index.js", "engine/pyproject.toml"];
+            for (const name of required) {
+              if (!files.has(name)) {
+                console.error(`tarball: absent ${name}`);
+                process.exit(1);
+              }
+            }
+            if (![...files].some((name) => name.startsWith("assets/skills/") && name.endsWith("SKILL.md"))) {
+              console.error("tarball: aucun asset skill");
+              process.exit(1);
+            }
+            console.log(`tarball ok: ${report.filename} (${report.files.length} fichiers)`);
+          '
+      - name: Smoke install du tarball (projet temporaire + import)
+        run: |
+          TARBALL="$GITHUB_WORKSPACE/$(ls packages/opencode-weekly-advisor/*.tgz)"
+          TMP="$(mktemp -d)"
+          cd "$TMP"
+          npm init -y > /dev/null
+          npm install "$TARBALL" > /dev/null
+          node --input-type=module -e '
+            const module = await import("opencode-weekly-advisor");
+            const plugin = module.default;
+            if (!plugin || plugin.id !== "weekly-advisor" || typeof plugin.setup !== "function") {
+              console.error("smoke: export invalide", plugin);
+              process.exit(1);
+            }
+            console.log(`smoke ok: ${plugin.id}`);
+          '
 
   test:
     strategy:

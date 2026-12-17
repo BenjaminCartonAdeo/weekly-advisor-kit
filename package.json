@@ -15,7 +15,7 @@
     "ci": "npm run lint && npm run test"
   },
   "devDependencies": {
-    "@opencode-ai/plugin": ">=1.18.29 <2.0.0",
+    "@opencode/plugin": ">=2.6.0 <3.0.0",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.3"
   }

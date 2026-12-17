@@ -1,0 +1,69 @@
+name: publish
+
+# Publication npm manuelle du paquet `opencode-weekly-advisor`.
+# La version n'est jamais bumpée ici : elle est synchronisée depuis le moteur
+# Python (scripts/sync-version.mjs), seule source de vérité.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # Provenance npm (OIDC) : le runner signe l'attestation de build.
+  id-token: write
+
+jobs:
+  publish:
+    name: npm publish (provenance)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          registry-url: "https://registry.npmjs.org"
+      - name: Install (lockfile racine reproductible)
+        run: npm ci
+      - name: Build (dist + engine + assets)
+        run: npm --prefix packages/opencode-weekly-advisor run build
+      - name: Sync version (pyproject.toml -> package.json)
+        # Avant le pack : le tarball vérifié est exactement celui publié.
+        # package.json n'est réécrit qu'ici, jamais commité.
+        run: node scripts/sync-version.mjs
+      - name: Tarball (npm pack --json + assertions de contenu)
+        working-directory: packages/opencode-weekly-advisor
+        run: |
+          npm pack --json > pack.json
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const [report] = JSON.parse(fs.readFileSync("pack.json", "utf8"));
+            const files = new Set(report.files.map((file) => file.path));
+            const required = ["dist/index.js", "engine/pyproject.toml"];
+            for (const name of required) {
+              if (!files.has(name)) {
+                console.error(`tarball: absent ${name}`);
+                process.exit(1);
+              }
+            }
+            if (![...files].some((name) => name.startsWith("assets/skills/") && name.endsWith("SKILL.md"))) {
+              console.error("tarball: aucun asset skill");
+              process.exit(1);
+            }
+            console.log(`tarball ok: ${report.filename} (${report.files.length} fichiers)`);
+          '
+      - name: Métadonnées de publication (repository, non commité)
+        # `npm publish --provenance` associe l'attestation au dépôt déclaré dans
+        # package.json : renseigné au publish seulement, jamais commité.
+        working-directory: packages/opencode-weekly-advisor
+        run: npm pkg set repository.type=git repository.url=git+https://github.com/BenjaminCartonAdeo/weekly-advisor-kit.git
+      - name: Publish (provenance, accès public)
+        working-directory: packages/opencode-weekly-advisor
+        env:
+          # Ou Trusted Publishing (OIDC) configuré sur npmjs.com : le token
+          # devient inutile et cette variable peut être retirée.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public

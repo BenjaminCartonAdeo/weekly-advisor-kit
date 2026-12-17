@@ -2,11 +2,11 @@
  * weekly-advisor — types neutres du contrat d'outils.
  *
  * Volontairement **sans dépendance** : ni `@opencode-ai/plugin`, ni `node:*`.
- * Ces types décrivent la forme du contrat (V1) afin que le registre d'outils,
- * les adaptateurs V1 et V2, et les tests de caractérisation partagent une seule
- * source de vérité. Toute logique d'exécution passe par {@link RuntimeApi}.
+ * Ces types décrivent la forme du contrat d'outils afin que le registre, les
+ * adaptateurs et les tests de caractérisation partagent une seule source de
+ * vérité. Toute logique d'exécution passe par {@link RuntimeApi}.
  *
- * Portée : contrat outil V1 actuel — 21 outils, 19 sous-commandes CLI appelées
+ * Portée : contrat outil courant — 21 outils, 19 sous-commandes CLI appelées
  * par ces outils. Toute divergence avec `scripts/fixtures/weekly-advisor-tool-contract.json`
  * doit faire échouer `scripts/tests/plugin-tool-contract.test.mjs`.
  */
@@ -70,7 +70,7 @@ export type PortabilityOutcome =
   | { readonly kind: "skipped"; readonly reason: string };
 
 /**
- * Capacités d'exécution fournies à un outil. Les implémentations V1 et V2
+ * Capacités d'exécution fournies à un outil. Les implémentations hôtes
  * injectent ces primitives ; la logique d'outils reste agnostique du runtime.
  */
 export interface RuntimeApi {

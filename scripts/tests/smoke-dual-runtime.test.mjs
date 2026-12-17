@@ -101,27 +101,27 @@ test("plugin structure: validates entry point existence", () => {
   assert.ok(exists, `plugin entry point should exist at ${entrypoint}`)
 })
 
-test("package constraint: @opencode-ai/plugin declared with floor version", () => {
-  const pkgPath = path.join(ROOT, ".opencode", "package.json")
+test("package constraint: @opencode/plugin declared with floor version", () => {
+  const pkgPath = path.join(ROOT, "packages", "opencode-weekly-advisor", "package.json")
   if (!fs.existsSync(pkgPath)) {
     // Skip if package.json doesn't exist in test environment
     return
   }
 
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"))
-  const depVersion = pkg.dependencies?.["@opencode-ai/plugin"]
+  const depVersion = pkg.dependencies?.["@opencode/plugin"]
   assert.ok(
     depVersion,
-    "@opencode-ai/plugin should be declared in dependencies",
+    "@opencode/plugin should be declared in dependencies",
   )
   assert.ok(
-    depVersion.includes(">=1.18.29") || depVersion.includes("1.18.29"),
-    `constraint should include floor >=1.18.29, got: ${depVersion}`,
+    depVersion.includes(">=2.6.0"),
+    `constraint should include floor >=2.6.0, got: ${depVersion}`,
   )
 })
 
 test("registry: exports TOOL_REGISTRY and CLI_COMMANDS", () => {
-  const registryPath = path.join(ROOT, ".opencode", "plugins", "weekly-advisor", "tool-registry.ts")
+  const registryPath = path.join(ROOT, "packages", "opencode-weekly-advisor", "src", "tool-registry.ts")
   assert.ok(fs.existsSync(registryPath), `registry should exist at ${registryPath}`)
   
   const content = fs.readFileSync(registryPath, "utf8")

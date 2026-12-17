@@ -138,7 +138,7 @@ Exécutées en **wave 1** (parallèle). Détail des steps dans l'agent orchestra
 ### Branche A (Audit single-session) — WAVE 1.5
 
 Exécutée en **parallèle** : K workers (un par session candidate), spawnés par
-l'orchestrateur via `task` (`subagent_type=weekly-advisor-worker`, `branch=A`)
+l'orchestrateur via `task` (`agent=weekly-advisor-worker`, `branch=A`)
 **uniquement après** que T a produit `weekly-audit-candidates-<date>.json`.
 Chaque worker A reçoit en briefing : `session_id`, `run_dir` (`runs/current/`),
 `lookback_days`, et les invariants d'audit.

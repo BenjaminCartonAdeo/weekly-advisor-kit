@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url"
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..")
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8")
 
-const WORKER = ".opencode/agents/weekly-advisor/weekly-advisor-worker.md"
-const ORCH = ".opencode/agents/weekly-advisor/weekly-advisor.md"
-const CMD = ".opencode/commands/weekly-review.md"
+const WORKER = "packages/opencode-weekly-advisor/src/assets/agents/weekly-advisor-worker.md"
+const ORCH = "packages/opencode-weekly-advisor/src/assets/agents/weekly-advisor.md"
+const CMD = "packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md"
 
 /**
  * Contrat F6 — fiabilité du chargement des skills worker (cf. orchestrateur

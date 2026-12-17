@@ -1,20 +1,18 @@
 /**
  * weekly-advisor — adaptateur V2 (APIs structurelles).
  *
- * **Symétrique de {@link ./v1.ts}, jamais dépendant de lui.** Le point d'entrée
- * `.opencode/plugins/weekly-advisor.ts` charge ce module par `import()` dynamique
- * depuis `setup()` : un hôte V2 n'a donc jamais à résoudre le SDK V1, et ce
- * fichier n'importe **aucun** paquet `@opencode-ai/*` — les APIs V2 sont
- * décrites ici sous forme structurelle (aucun SDK V2 n'est en dépendance, aucun
- * typage ne peut donc en être dérivé : cf. `V2Context` plus bas et la couture
- * équivalente dans le point d'entrée).
+ * **Adaptateur V2 (APIs structurelles), autonome.** Le paquet
+ * `opencode-weekly-advisor` expose ce module au même titre que l'adaptateur V1 :
+ * aucun des deux ne dépend de l'autre. Ce fichier n'importe **aucun** paquet
+ * `@opencode/plugin` : les APIs V2 sont décrites ici sous forme structurelle
+ * (aucun SDK V2 n'est en dépendance, aucun typage ne peut donc en être dérivé :
+ * cf. `V2Context` plus bas).
  *
  * Comme l'adaptateur V1, il ne contient **aucune logique d'outil** : il traduit
- * le registre neutre ({@link TOOL_REGISTRY}) vers la forme attendue par
+ * le registre neutre (`tool-registry.ts`) vers la forme attendue par
  * `ctx.tool.transform`. Noms, descriptions, champs, required, enums, timeouts et
- * argv restent définis à un seul endroit, donc le comportement est identique en
- * V1 et en V2. Correspondances figées par
- * `scripts/fixtures/weekly-advisor-tool-contract.json` (21 outils, ordre gelé).
+ * argv restent définis à un seul endroit, donc le comportement est identique
+ * quel que soit l'hôte.
  *
  * Trois différences avec V1, toutes dictées par la forme de l'hôte V2 :
  *
@@ -54,12 +52,26 @@
  * **Un runtime par appel de `setup()`**, comme en V1 : plus de variable module,
  * donc deux racines peuvent coexister, y compris pour des appels concurrents.
  */
-import path from "node:path"
-import { fileURLToPath } from "node:url"
-
-import { TOOL_REGISTRY, type AbortableRuntimeApi } from "../tool-registry.ts"
 import { WeeklyRuntime } from "../runtime.ts"
-import type { FieldSpec, ToolDefinition } from "../types.ts"
+import type { FieldSpec, RuntimeApi, ToolDefinition } from "../types.ts"
+
+/** Capacités d'exécution avec signal d'annulation (contrat du registre). */
+type AbortableRuntimeApi = RuntimeApi & {
+  runCli(args: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<string>
+}
+
+/**
+ * Specifier du registre neutre, résolu à l'exécution et jamais à l'analyse
+ * statique : en source (type stripping Node) le module est
+ * `tool-registry.ts`, dans `dist` il est `tool-registry.js`. Le choix par
+ * `import.meta.url` couvre les deux layouts sans imposer l'un à l'autre.
+ */
+const REGISTRY_SPECIFIER: string = `../tool-registry${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`
+
+/** Forme utile du module registre. */
+interface RegistryModule {
+  readonly TOOL_REGISTRY: readonly ToolDefinition[]
+}
 
 // ---------------------------------------------------------------------------
 // APIs V2 — structurelles, déclarées localement.
@@ -158,24 +170,8 @@ export interface V2Context {
 // ---------------------------------------------------------------------------
 
 /**
- * Racine du kit déduite de l'emplacement de cet adaptateur, soit quatre
- * remontées : `<racine>/.opencode/plugins/weekly-advisor/adapters/v2.ts` →
- * `adapters` → `weekly-advisor` → `plugins` → `.opencode` → `<racine>`.
- *
- * Même calcul et même précédence que V1 (`WEEKLY_KIT_ROOT` d'abord, puis
- * l'emplacement du point d'entrée s'il porte un moteur, puis les sources du
- * contexte) : un `ctx.location` arbitraire ne peut donc pas détourner un hôte V2
- * vers un kit différent de celui qui a chargé le plugin.
+ * Agent unique déclenchant le pré-flight — gelé, identique à l'adaptateur V1.
  */
-const ENTRYPOINT_DIRECTORY = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  "..",
-  "..",
-  "..",
-)
-
-/** Agent unique déclenchant le pré-flight — gelé, identique à V1. */
 const AGENT = "weekly-advisor"
 
 /**
@@ -339,18 +335,21 @@ export const setup = async (ctx: V2Context): Promise<void> => {
   }
 
   // Racine résolue ICI, avant l'enregistrement : le callback de `transform` doit
-  // rester pur, or résoudre une racine touche le disque. Précédence inchangée
-  // (`WeeklyRuntime.rootPrecedence`) : `entrypointDirectory` d'abord, puis
-  // `location.directory`, puis les métadonnées projet réduites par
-  // {@link projectDirectory} — un projet V2 ne peut donc pas détourner un hôte
-  // vers un kit différent de celui qui a chargé le plugin.
+  // rester pur, or résoudre une racine touche le disque. Précédence
+  // (`WeeklyRuntime.rootPrecedence`) : environnement, racine du paquet si elle
+  // porte un moteur, puis `location.directory`, puis les métadonnées projet
+  // réduites par {@link projectDirectory}. Un projet V2 ne peut donc pas
+  // détourner un hôte vers un kit différent de celui qui a chargé le plugin.
+  const project = projectDirectory(ctx.location?.project)
   const runtime = new WeeklyRuntime({
     location: {
-      entrypointDirectory: ENTRYPOINT_DIRECTORY,
       v2Directory: ctx.location?.directory,
-      v2ProjectDirectory: projectDirectory(ctx.location?.project),
+      v2ProjectDirectory: project,
+      projectDirectory: project,
     },
   })
+  // Registre chargé au moment de l'enregistrement (voir REGISTRY_SPECIFIER).
+  const { TOOL_REGISTRY } = (await import(REGISTRY_SPECIFIER)) as RegistryModule
 
   // Admission : uniquement l'agent `weekly-advisor`. Le texte du prompt n'est ni
   // lu ni journalisé — un prompt qui mentionne le kit sans l'appeler reste donc

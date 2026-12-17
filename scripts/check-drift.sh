@@ -20,10 +20,10 @@
 #
 # PÉRIMÈTRES COMPARÉS (identiques à scripts/sync-to-target.sh — 7 unités)
 #   1. .opencode/plugins/weekly-advisor-engine   (moteur Python)
-#   2. .opencode/skills/weekly*/                 (une skill par répertoire)
-#   3. .opencode/plugins/weekly-advisor          (plugin TypeScript)
-#   4. .opencode/agents/weekly-advisor           (agents markdown)
-#   5. .opencode/commands/weekly-review.md       (commande — unité FICHIER)
+#   2. packages/opencode-weekly-advisor/src/assets/skills/weekly*/                 (une skill par répertoire)
+#   3. packages/opencode-weekly-advisor/src          (plugin TypeScript)
+#   4. packages/opencode-weekly-advisor/src/assets/agents           (agents markdown)
+#   5. packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md       (commande — unité FICHIER)
 #   6. .opencode/plugins/weekly-advisor.ts       (point d'entrée — unité FICHIER)
 #   7. .harness-eval/rules                       (jeu de règles harness-eval)
 #   Les 6 premières = tout ce que le cron exécute pour la revue hebdomadaire.
@@ -118,11 +118,11 @@ WA_EXCLUDES=(
 # Les 7 unités du périmètre cron (cf. en-tête + unit_lines). Chemins relatifs à
 # la racine kit ET à la racine cible : mêmes noms des deux côtés.
 ENGINE_REL=".opencode/plugins/weekly-advisor-engine"
-PLUGIN_REL=".opencode/plugins/weekly-advisor"
-AGENTS_REL=".opencode/agents/weekly-advisor"
-COMMAND_REL=".opencode/commands/weekly-review.md"
+PLUGIN_REL="packages/opencode-weekly-advisor/src"
+AGENTS_REL="packages/opencode-weekly-advisor/src/assets/agents"
+COMMAND_REL="packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md"
 ENTRYPOINT_REL=".opencode/plugins/weekly-advisor.ts"
-SKILLS_REL=".opencode/skills"
+SKILLS_REL="packages/opencode-weekly-advisor/src/assets/skills"
 RULES_REL=".harness-eval/rules"
 
 # Chemins tolérés : "<relatif au périmètre>|<libellé>". Déclarés ici pour que le

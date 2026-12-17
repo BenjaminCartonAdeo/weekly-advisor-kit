@@ -1,39 +1,26 @@
-// Contrat du point d'entrée V1 + de l'adaptateur V1.
+// Contrat du pré-flight et du transport des payloads volumineux.
 //
-// Le point d'entrée `.opencode/plugins/weekly-advisor.ts` n'est plus une
-// factory : c'est l'objet `{ id, server, setup }` chargé par le loader
-// d'opencode, et `server(ctx)` est ce qui instancie les hooks V1. Ces tests
-// couvrent donc deux choses : la FORME du module (une seule entrée par défaut,
-// aucun import statique du SDK) et le COMPORTEMENT V1 inchangé (résolution de la
-// racine, pré-flight fail-closed sur les deux hooks, transport des payloads
-// volumineux par fichier temporaire).
+// Le point d'entrée V1 `{ id, server, setup }` a été remplacé par le plugin V2
+// (`Plugin.define({ id, setup })`) : les tests de forme et de hooks V1 sont
+// couverts par `plugin-v2.test.mjs`. Ce fichier garde les comportements
+// observables du registre neutre : staging JSON par fichier temporaire absolu,
+// refus des JSON invalides avec contexte de champ, nettoyage après échec du CLI,
+// et propagation de l'AbortSignal.
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import test from "node:test"
-import { fileURLToPath } from "node:url"
 
-import { register } from "node:module"
-register(new URL("../plugin-smoke-hook.mjs", import.meta.url))
+import { TOOL_REGISTRY } from "../../packages/opencode-weekly-advisor/src/tool-registry.ts"
+import { WeeklyRuntime } from "../../packages/opencode-weekly-advisor/src/runtime.ts"
 
-const { TOOL_REGISTRY } = await import("../../.opencode/plugins/weekly-advisor/tool-registry.ts")
-const pluginModule = await import("../../.opencode/plugins/weekly-advisor.ts")
-const weeklyAdvisor = pluginModule.default
-
-const ENTRYPOINT_PATH = path.join(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."),
-  ".opencode",
-  "plugins",
-  "weekly-advisor.ts",
-)
-
-/** Instancie les hooks V1 — l'entrée `server` du module, plus la factory d'origine. */
-const startServer = (ctx) => weeklyAdvisor.server(ctx)
+/** Config utilisateur isolée : aucun test ne lit le `~/.config` réel. */
+const CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "wa-preflight-confighome-"))
 
 function makeKit() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "wa-preflight-"))
-  const engine = path.join(root, ".opencode", "plugins", "weekly-advisor-engine")
+  const engine = path.join(root, "engine")
   fs.mkdirSync(path.join(engine, ".venv", "bin"), { recursive: true })
   fs.mkdirSync(path.join(engine, "weekly_telemetry_aggregator"), { recursive: true })
   fs.writeFileSync(path.join(engine, "weekly_telemetry_aggregator", "main.py"), "")
@@ -53,132 +40,20 @@ function makeCapturingKit() {
   return { root, python }
 }
 
-test("the entrypoint exposes exactly one default module object { id, server, setup }", () => {
-  assert.deepEqual(Object.keys(pluginModule), ["default"], "un seul export de premier niveau")
-  assert.equal(typeof weeklyAdvisor, "object", "l'export par défaut est un objet, pas une factory")
-  assert.equal(weeklyAdvisor.id, "weekly-advisor")
-  assert.equal(typeof weeklyAdvisor.server, "function", "server(ctx, options) — adaptateur V1")
-  assert.equal(typeof weeklyAdvisor.setup, "function", "setup(ctx) — couture V2")
-  assert.deepEqual(Object.keys(weeklyAdvisor), ["id", "server", "setup"])
-})
+/** Runtime du kit factice, sans config utilisateur réelle. */
+function runtimeFor(root, python) {
+  return new WeeklyRuntime({
+    location: { v1Worktree: root },
+    env: { WEEKLY_KIT_ROOT: root, WEEKLY_PYTHON: python, XDG_CONFIG_HOME: CONFIG_HOME },
+  })
+}
 
-test("the entrypoint loads no SDK statically: adapters are reached by dynamic import only", () => {
-  const source = fs.readFileSync(ENTRYPOINT_PATH, "utf8")
-  // `import type` est effacé par le type stripping de node : il type sans rien
-  // charger. Tout `import` de VALEUR vers le SDK violerait l'isolation.
-  assert.doesNotMatch(
-    source,
-    /^import\s+(?!type\b)[^;]*["']@opencode-ai\//m,
-    "aucun import statique (de valeur) de SDK dans le point d'entrée",
-  )
-  assert.match(source, /import\("\.\/weekly-advisor\/adapters\/v1\.ts"\)/, "server charge l'adaptateur V1")
-  assert.match(source, /import\(V2_ADAPTER\)/, "setup charge l'adaptateur V2")
-  // Un seul adaptateur est atteignable par entrée : le V2 ne doit pas être
-  // chargé par `server`, ni le V1 par `setup`. Découpe sur le seul objet exporté.
-  const objectStart = source.indexOf("const plugin = {")
-  const serverAt = source.indexOf("server: async", objectStart)
-  const setupAt = source.indexOf("setup: async", serverAt)
-  const objectEnd = source.indexOf("export default plugin", setupAt)
-  assert.ok(objectStart > 0 && serverAt > objectStart && setupAt > serverAt && objectEnd > setupAt, "deux entrées repérables dans l'objet exporté")
-  assert.doesNotMatch(
-    source.slice(serverAt, setupAt),
-    /v2\.ts/,
-    "server ne charge pas l'adaptateur V2",
-  )
-  assert.doesNotMatch(
-    source.slice(setupAt, objectEnd),
-    /adapters\/v1\.ts/,
-    "setup ne charge pas l'adaptateur V1",
-  )
-})
-
-test("server registers the 21 tools in registry order with the frozen field order", async () => {
-  const hooks = await startServer({ worktree: "/tmp/not-a-weekly-kit", directory: "/tmp/not-a-weekly-kit" })
-  assert.deepEqual(
-    Object.keys(hooks.tool),
-    TOOL_REGISTRY.map((definition) => definition.name),
-    "ordre d'enregistrement = ordre du registre neutre",
-  )
-  for (const definition of TOOL_REGISTRY) {
-    assert.equal(
-      hooks.tool[definition.name].description,
-      definition.description,
-      `description ${definition.name}`,
-    )
-    assert.deepEqual(
-      Object.keys(hooks.tool[definition.name].args ?? {}),
-      definition.fields.map((field) => field.name),
-      `champs ${definition.name}`,
-    )
-  }
-  assert.deepEqual(
-    Object.keys(hooks).sort(),
-    ["chat.message", "command.execute.before", "tool"],
-    "les deux hooks de garde, et rien d'autre",
-  )
-})
-
-test("server maps every FieldSpec onto the legacy tool.schema builders", async () => {
-  const hooks = await startServer({ worktree: "/tmp/not-a-weekly-kit", directory: "/tmp/not-a-weekly-kit" })
-  for (const definition of TOOL_REGISTRY) {
-    const args = hooks.tool[definition.name].args ?? {}
-    for (const field of definition.fields) {
-      const built = args[field.name]
-      assert.ok(built, `${definition.name}.${field.name} : champ exposé`)
-      assert.equal(built.kind, field.kind, `${definition.name}.${field.name} : primitive`)
-      assert.equal(built.required, field.required, `${definition.name}.${field.name} : required/optional`)
-      assert.equal(built.description, field.description, `${definition.name}.${field.name} : aide`)
-      if (field.kind === "enum") {
-        assert.deepEqual(built.values, field.values, `${definition.name}.${field.name} : valeurs d'enum`)
-      }
-    }
-  }
-})
-
-test("preflight resolves kit root from plugin location before cwd", async () => {
-  const root = makeKit()
-  const plugin = await startServer({ worktree: path.dirname(root), directory: "/tmp" })
-  const result = JSON.parse(await plugin.tool.weekly_preflight.execute({}))
-
-  assert.equal(result.worktree, path.resolve(new URL("../..", import.meta.url).pathname))
-  assert.equal(result.engine_ok, true)
-})
-
-test("weekly-review preflight fails with rc 3 before command execution", async () => {
-  const previous = process.env.WEEKLY_KIT_ROOT
-  process.env.WEEKLY_KIT_ROOT = "/tmp/not-a-weekly-kit"
-  const plugin = await startServer({ worktree: "/tmp/not-a-weekly-kit", directory: "/tmp/not-a-weekly-kit" })
-  const output = { parts: [] }
-  try {
-    await assert.rejects(
-      plugin["command.execute.before"]({ command: "weekly-review", sessionID: "s", arguments: "" }, output),
-      /rc=3.*kit weekly-advisor introuvable/,
-    )
-  } finally {
-    if (previous === undefined) delete process.env.WEEKLY_KIT_ROOT
-    else process.env.WEEKLY_KIT_ROOT = previous
-  }
-})
-
-test("weekly-advisor agent preflight fails before direct run boot", async () => {
-  const previous = process.env.WEEKLY_KIT_ROOT
-  process.env.WEEKLY_KIT_ROOT = "/tmp/not-a-weekly-kit"
-  const plugin = await startServer({ worktree: "/tmp/not-a-weekly-kit", directory: "/tmp/not-a-weekly-kit" })
-  const output = { message: {}, parts: [] }
-  try {
-    await assert.rejects(
-      plugin["chat.message"](
-        { agent: "weekly-advisor", sessionID: "s", messageID: "m" },
-        output,
-      ),
-      /rc=3.*kit weekly-advisor introuvable/,
-    )
-    await plugin["chat.message"]({ agent: "other-agent", sessionID: "s", messageID: "m" }, output)
-  } finally {
-    if (previous === undefined) delete process.env.WEEKLY_KIT_ROOT
-    else process.env.WEEKLY_KIT_ROOT = previous
-  }
-})
+/** Exécute un outil du registre neutre (même signature que l'hôte V2). */
+function runTool(name, input, runtime, signal) {
+  const definition = TOOL_REGISTRY.find((entry) => entry.name === name)
+  assert.ok(definition?.run, `${name} : handler absent`)
+  return definition.run(input, runtime, signal)
+}
 
 test("skill-curate transports oversized JSON inputs through absolute temporary files", async () => {
   const { root, python } = makeCapturingKit()
@@ -190,11 +65,11 @@ test("skill-curate transports oversized JSON inputs through absolute temporary f
   process.env.WEEKLY_PYTHON = python
   process.env.CAPTURE = capture
   try {
-    const plugin = await startServer({ worktree: root, directory: root })
+    const runtime = runtimeFor(root, python)
     const coherence = JSON.stringify({ findings: [{ tag_action: "archive", description: "x".repeat(200_000) }] })
     const catalog = JSON.stringify([{ skill_id: "weekly-old", metadata: { origin: "weekly", ttl_policy: "archive" }, blob: "y".repeat(120_000) }])
     const usage = JSON.stringify([{ skill_id: "weekly-old", usage: { last_loaded: "2026-01-01", load_count: 0 }, blob: "z".repeat(120_000) }])
-    await plugin.tool.weekly_skill_curate.execute({
+    await runTool("weekly_skill_curate", {
       anchor: "2026-09-01",
       coherence,
       catalog,
@@ -202,7 +77,7 @@ test("skill-curate transports oversized JSON inputs through absolute temporary f
       runs_seen: "7",
       stale_days: "45",
       apply: "true",
-    })
+    }, runtime)
     const transported = fs.readFileSync(capture, "utf8")
     assert.match(transported, /"findings"/)
     assert.match(transported, /x{200000}/)
@@ -255,9 +130,9 @@ for (const field of ["coherence", "catalog", "usage"]) {
     process.env.WEEKLY_PYTHON = python
     process.env.CAPTURE = capture
     try {
-      const plugin = await startServer({ worktree: root, directory: root })
+      const runtime = runtimeFor(root, python)
       await assert.rejects(
-        plugin.tool.weekly_skill_curate.execute({ anchor: "2026-09-01", [field]: '{"unterminated":' }),
+        runTool("weekly_skill_curate", { anchor: "2026-09-01", [field]: '{"unterminated":' }, runtime),
         new RegExp(`weekly_skill_curate ${field} JSON invalide`),
       )
       assert.equal(fs.existsSync(capture), false, "malformed JSON fails before CLI execution")
@@ -286,13 +161,13 @@ test("server forwards the tool context AbortSignal to the engine", async () => {
   process.env.WEEKLY_PYTHON = python
   process.env.CAPTURE = capture
   try {
-    const plugin = await startServer({ worktree: root, directory: root })
+    const runtime = runtimeFor(root, python)
     const controller = new AbortController()
     controller.abort()
     await assert.rejects(
       // Contexte d'exécution réel d'opencode : c'est `context.abort` qui doit
       // atteindre `runCli`, sinon l'annulation est silencieusement perdue.
-      plugin.tool.weekly_harness.execute({ anchor: "2026-09-01" }, { abort: controller.signal }),
+      runTool("weekly_harness", { anchor: "2026-09-01" }, runtime, controller.signal),
       /annulé \(AbortSignal\)/,
     )
     assert.equal(fs.existsSync(capture), false, "aucun CLI lancé sur un signal déjà déclenché")
@@ -318,14 +193,14 @@ test("skill-curate cleans every staged JSON file when the CLI fails", async () =
   process.env.CAPTURE = capture
   process.env.FAIL = "1"
   try {
-    const plugin = await startServer({ worktree: root, directory: root })
+    const runtime = runtimeFor(root, python)
     await assert.rejects(
-      plugin.tool.weekly_skill_curate.execute({
+      runTool("weekly_skill_curate", {
         anchor: "2026-09-01",
         coherence: JSON.stringify({ findings: [{ tag_action: "archive" }] }),
         catalog: JSON.stringify([{ skill_id: "weekly-old" }]),
         usage: JSON.stringify([{ skill_id: "weekly-old", usage: {} }]),
-      }),
+      }, runtime),
       /weekly_telemetry_aggregator .*exit 17/,
     )
     const transported = fs.readFileSync(capture, "utf8")

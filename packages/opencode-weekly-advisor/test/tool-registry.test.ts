@@ -1,8 +1,5 @@
 import assert from "node:assert/strict"
-import fs from "node:fs"
-import path from "node:path"
 import test from "node:test"
-import { fileURLToPath } from "node:url"
 
 import {
   CLI_COMMANDS,
@@ -10,7 +7,7 @@ import {
   TOOL_NAMES,
   TOOL_REGISTRY,
   type AbortableRuntimeApi,
-} from "../tool-registry.ts"
+} from "../src/tool-registry.ts"
 
 const EXPECTED_TOOL_NAMES = [
   "weekly_preflight",
@@ -111,23 +108,10 @@ test("in-process preflight tool uses runtime.preflight without spawning", async 
   assert.deepEqual(JSON.parse(output), result)
 })
 
-test("entrypoint shape is a single default { id, server, setup } with dynamic adapters only", async () => {
-  const entrypointPath = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "..",
-    "weekly-advisor.ts",
-  )
-  const source = fs.readFileSync(entrypointPath, "utf8")
-  assert.doesNotMatch(source, /^import\s+(?!type\b)[^;]*["']@opencode-ai\//m)
-  assert.match(source, /import\("\.\/weekly-advisor\/adapters\/v1\.ts"\)/)
-  assert.match(source, /import\(V2_ADAPTER\)/)
-
-  const module = await import("../../weekly-advisor.ts")
-  assert.deepEqual(Object.keys(module), ["default"])
+test("package entry is a single Plugin.define entry with a setup", async () => {
+  const module = await import("../src/index.ts")
+  assert.deepEqual(Object.keys(module).sort(), ["default", "setup"])
   const plugin = module.default
-  assert.deepEqual(Object.keys(plugin), ["id", "server", "setup"])
   assert.equal(plugin.id, "weekly-advisor")
-  assert.equal(typeof plugin.server, "function")
   assert.equal(typeof plugin.setup, "function")
 })

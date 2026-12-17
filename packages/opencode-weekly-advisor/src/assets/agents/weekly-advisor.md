@@ -17,7 +17,7 @@ permission:
 
 Orchestrateur de la revue hebdomadaire d'usage OpenCode.
 Les étapes déterministes passent par les **tools du plugin** (`weekly_*` fournis par
-`.opencode/plugins/weekly-advisor.ts`, qui enveloppent le moteur python) ; les étapes
+`opencode-weekly-advisor`, qui enveloppent le moteur python) ; les étapes
 qualitatives (audit, veille, drafting, cohérence, prose) chargent chacune un skill dédié.
 `bash` est **interdit** : toute la mécanique vit dans les tools et les skills.
 
@@ -50,8 +50,8 @@ reste gérée à 100 % par le plugin (`<output_dir>/anchor-last.txt`) : créée 
 ## Worktree & cwd (fail-fast, Étape 0)
 
 Le moteur python est résolu depuis la **racine du kit** (`kit_root` = dossier
-contenant `.opencode/plugins/weekly-advisor-engine`). Ordre de résolution
-(plugin `resolveWorktree`) : `WEEKLY_KIT_ROOT` > emplacement du plugin >
+contenant `engine`). Ordre de résolution
+(plugin `resolveWorktree`) : `WEEKLY_ENGINE_DIR` > emplacement du plugin >
 `--dir` du lancement > cwd. Un lancement hors du kit (ex. `cwd=$HOME`, ou
 `--dir` vers un autre clone/worktree) fait échouer le preflight (`rc=3`,
 `kit weekly-advisor introuvable`) et l'orchestrateur démarre à vide
@@ -65,16 +65,16 @@ contenant `.opencode/plugins/weekly-advisor-engine`). Ordre de résolution
 > à vide** — le Glob n'est qu'un indice, `weekly_preflight` / `weekly_doctor`
 > (vérification `fs.existsSync` réelle) font foi.
 > L'absolu ne suffit pas si la racine est fausse : vérifier que `--dir` ==
-> kit_root effectif (ou poser `WEEKLY_KIT_ROOT=<racine-du-kit>`) avant tout Glob.
+> kit_root effectif (ou poser `WEEKLY_ENGINE_DIR=<racine-du-kit>`) avant tout Glob.
 
 **Pre-check Étape 0 (avant `weekly_doctor`)** : appeler `weekly_preflight`
 (source de vérité, `rc=0` = kit OK). Un `glob`
-`<kit>/.opencode/plugins/weekly-advisor-engine/**/*.py` à 0 match n'autorise
+`<kit>/engine/**/*.py` à 0 match n'autorise
 AUCUN STOP : appeler `weekly_doctor` AVANT toute décision.
 STOP immédiat avec message clair UNIQUEMENT si `weekly_preflight` / `weekly_doctor`
 échouent aussi (`rc=3` / `rc=2`) : relancer avec `--dir <racine-du-kit>`
-(dossier contenant `.opencode/plugins/weekly-advisor-engine`) ou poser
-`WEEKLY_KIT_ROOT=<racine-du-kit>` (ou via le cron).
+(dossier contenant `engine`) ou poser
+`WEEKLY_ENGINE_DIR=<racine-du-kit>` (ou via le cron).
 Les crons passent déjà `--dir <kit>` ; ce gard est pour les lancements
 manuels/interactifs. Ne jamais STOP sur un simple Glob à vide quand le
 preflight/doctor passe (un Glob relatif à un autre cwd ou vide ne prouve rien : seul preflight/doctor fait foi).
@@ -213,7 +213,7 @@ commande avec `rc != 0` est un échec à signaler et ne peut pas être présent�
 
 #### 1. Briefing packages
 
-Chaque worker est l'agent `weekly-advisor-worker` (subagent_type=`weekly-advisor-worker`, défini dans `.opencode/agents/weekly-advisor/weekly-advisor-worker.md`). Il reçoit un paquet **minimal-complet** via Task(prompt) :
+Chaque worker est l'agent `weekly-advisor-worker` (agent=`weekly-advisor-worker`, défini dans `.opencode/agents/weekly-advisor/weekly-advisor-worker.md`). Il reçoit un paquet **minimal-complet** via Task(prompt) :
 - **Steps ordonnés de sa branche** : ordre figé, filtrés pour ne montrer que sa branche
 - **Chemin du répertoire de run** : `<output_dir>/runs/current/` (alias stable)
 - **Overrides de fenêtre** : le `lookback_days` déduit du prompt utilisateur (voir § Fenêtre du run)
@@ -310,7 +310,7 @@ l'obligation de sérialiser T avant le fan-out.
 **WAVE 1.5 (audit fan-out)** :
 Seulement après que T a produit `weekly-audit-candidates-<date>.json` (K ids connus),
 l'orchestrateur spawn **K workers A en parallèle** via `task`
-(`subagent_type=weekly-advisor-worker`, `branch=A`, briefing = `session_id` + `run_dir`
+(`agent=weekly-advisor-worker`, `branch=A`, briefing = `session_id` + `run_dir`
 + invariants d'audit) — pre-flight skill F6 et contrat de sortie du worker A détaillés
 dans `weekly-advisor-worker.md` §Pre-flight skills (F6) / §Branche A, pas dupliqués ici.
 L'orchestrateur **barrière uniquement sur les FICHIERS, jamais sur les retours

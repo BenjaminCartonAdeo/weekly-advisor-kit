@@ -32,6 +32,19 @@ validation smoke.
 
 ## 2. Étapes
 
+**Voie npm (recommandée, plugin seul).**
+
+```sh
+opencode plugin add opencode-weekly-advisor
+```
+
+ou dans `opencode.json` : `"plugins": ["opencode-weekly-advisor"]`. Le paquet publié
+contient le plugin compilé (`dist/`), le moteur Python (`engine/`) et les assets
+Markdown (`assets/`). La configuration (§2.3), les permissions (§2.4) et le run de
+validation (§2.5–2.6) restent nécessaires ; les sections de déploiement du kit
+complet (§2.10, §2.11) concernent la voie dépôt. Les étapes ci-dessous décrivent
+cette voie dépôt (développement / legacy).
+
 ### 2.1 Clone
 
 ```sh
@@ -151,7 +164,7 @@ le fichier `opencode.json` **à la racine du projet** (clé `mcp.<name>.url`) �
 le kit est livré avec `agents-radar` déjà déclaré ; sans cette déclaration, la
 source se dégrade en warning avec repli RSS (`rss_fallback`).
 Le profil `strict` limite le lint aux surfaces de politique et aux entrypoints de
-plugins ; `advisory` ajoute `.opencode/skills/**/SKILL.md`, leurs références et leurs
+plugins ; `advisory` ajoute `packages/opencode-weekly-advisor/src/assets/skills/**/SKILL.md`, leurs références et leurs
 exemples. Les chemins sont toujours relatifs au projet et la projection est temporaire.
 Les exclusions générées/vendor (`node_modules`, moteur, venv, caches, bytecode,
 `.git`, `dist/build/coverage`) restent obligatoires ; `exclude_patterns` ne peut qu'en
@@ -178,7 +191,7 @@ Valeurs possibles : `claude-code`, `opencode`, `copilot-cli`, `codex`.
 | Marqueur projet | Harnais | Cibles de projection des drafts |
 |---|---|---|
 | `.claude/` | claude-code | `.claude/skills` |
-| `.opencode/` | opencode | `.opencode/skills` |
+| `.opencode/` | opencode | `packages/opencode-weekly-advisor/src/assets/skills` |
 | `.github/prompts/` ou `.github/skills/` | copilot-cli | `.github/prompts`, `.github/skills` |
 | `.agents/` | codex | `.agents` |
 
@@ -425,10 +438,10 @@ scripts/check-drift.sh                 # verdict : 0 aligné, 1 dérive, 2 usage
   | # | Unité | Type |
   |---|-------|------|
   | 1 | `.opencode/plugins/weekly-advisor-engine` | répertoire |
-  | 2 | `.opencode/skills/weekly*/` | répertoire (une skill par répertoire) |
-  | 3 | `.opencode/plugins/weekly-advisor` | répertoire (plugin TypeScript) |
-  | 4 | `.opencode/agents/weekly-advisor` | répertoire (agents) |
-  | 5 | `.opencode/commands/weekly-review.md` | **fichier unique** |
+  | 2 | `packages/opencode-weekly-advisor/src/assets/skills/weekly*/` | répertoire (une skill par répertoire) |
+  | 3 | `packages/opencode-weekly-advisor/src` | répertoire (plugin TypeScript) |
+  | 4 | `packages/opencode-weekly-advisor/src/assets/agents` | répertoire (agents) |
+  | 5 | `packages/opencode-weekly-advisor/src/assets/commands/weekly-review.md` | **fichier unique** |
   | 6 | `.opencode/plugins/weekly-advisor.ts` | **fichier unique** (point d'entrée) |
   | 7 | `.harness-eval/rules` | répertoire (règles `harness-eval`) |
 
@@ -475,10 +488,13 @@ scripts/check-drift.sh                 # verdict : 0 aligné, 1 dérive, 2 usage
   `WEEKLY_SYNC_TARGET` pointant dessus.
 - **`rsync` requis uniquement pour `--apply`** : le plan s'affiche sans lui.
 
-### 2.11 Installeur manifesté (`scripts/install.mjs`)
+### 2.11 Installeur manifesté (`scripts/install.mjs`) — voie dev/legacy
 
 Déploiement reproductible et vérifiable du kit vers une cible, sans `rsync` ni
-liste de fichiers codée en dur. Le script est en Node (stdlib uniquement) et
+liste de fichiers codée en dur. Depuis la publication npm du plugin, l'installation
+standard est `opencode plugin add opencode-weekly-advisor` (voir §2) ; cet
+installeur reste la voie de développement et de déploiement du kit complet vers une
+cible existante (cron, poste de dev). Le script est en Node (stdlib uniquement) et
 s'exécute depuis la racine du kit.
 
 ```sh
@@ -550,8 +566,19 @@ La CI GitHub Actions s'organise en trois jobs :
 - Les contrats de gate (lint, format, tests de contrat node, G1, packaging,
   résolution du rapport de couverture) sont bloquants ; un écart de décompte de
   tests documenté est seulement un warning (§2.5).
+- **Publication npm** : workflow séparé `.github/workflows/publish.yml`, déclenché
+  manuellement (`workflow_dispatch`) : `npm ci`, build (`dist/` + `engine/` +
+  `assets/`), `npm pack` avec assertions de contenu, `node scripts/sync-version.mjs`
+  (version du paquet alignée sur `pyproject.toml`, source de vérité), puis
+  `npm publish --provenance --access public`. `node scripts/sync-version.mjs --check`
+  vérifie l'alignement sans réécrire `package.json`.
 
 ## 3. Mise à jour
+
+Voie npm : `opencode plugin add opencode-weekly-advisor` (ou
+`npm update opencode-weekly-advisor`), puis relancer `weekly_doctor`.
+
+Voie dépôt :
 
 ```sh
 git pull
@@ -569,6 +596,11 @@ puis `node scripts/install.mjs doctor --target <cible>` ; en cas de hash diverge
 cible, `doctor` indique le fichier exact et `upgrade` le réaligne depuis le kit.
 
 ## 4. Désinstallation
+
+Voie npm : `npm uninstall opencode-weekly-advisor` (ou retirer l'entrée
+`"plugins": ["opencode-weekly-advisor"]` de `opencode.json`).
+
+Voie dépôt :
 
 ```sh
 crontab -e   # retirer la ligne weekly-advisor
